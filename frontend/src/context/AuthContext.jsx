@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import api from "../api";
 
 export const getUserInitials = (name = "") => {
@@ -198,9 +198,45 @@ export function AuthProvider({ children }) {
 
   const [isAuthenticated, setIsAuthenticated] = useState(true);
 
+const resolveCoreProfileKey = (emp) => {
+  const job = String(emp?.jobTitle || "").toLowerCase().trim();
+  const dept = String(emp?.department || "").toLowerCase().trim();
+  const email = String(emp?.email || "").toLowerCase().trim();
+
+  if (job === "ceo" || (dept === "ceo" && !job.includes("operation")) || email === "adam.ceo@omissioncrafting.com") {
+    return "admin";
+  }
+  if (
+    job.includes("production lead") ||
+    dept.includes("production lead") ||
+    email === "production@omissioncrafting.com" ||
+    email === "marcus.productionlead@omissioncrafting.com"
+  ) {
+    return "production";
+  }
+  if (
+    job.includes("stock room") ||
+    dept.includes("stock room") ||
+    email === "stockroom@omissioncrafting.com" ||
+    email === "elena.stockroom@omissioncrafting.com"
+  ) {
+    return "stock";
+  }
+  if (job.includes("lead manager") || dept.includes("lead manager") || email === "leadmanager@omissioncrafting.com") {
+    return "lead_manager";
+  }
+  if (job.includes("coordinator") || dept.includes("coordinator") || email === "coordinator@omissioncrafting.com") {
+    return "coordinator";
+  }
+  if (email === "divyanshi.sales@omissioncrafting.com") {
+    return "sales";
+  }
+  return null;
+};
+
   // Fetch dynamic employees from database and merge into profiles
-  useEffect(() => {
-    api
+  const refreshProfiles = useCallback(() => {
+    return api
       .get("/api/employees")
       .then((res) => {
         const payload = res?.data;
@@ -208,17 +244,28 @@ export function AuthProvider({ children }) {
           const merged = { ...PROFILES };
           payload.data.forEach((emp) => {
             const id = emp._id ? String(emp._id) : (emp.displayName || "").toLowerCase().replace(/\s+/g, "_");
-            const name = emp.displayName || "Employee";
+            const name = emp.displayName || `${emp.firstName || ""} ${emp.lastName || ""}`.trim() || "Employee";
             const firstName = (emp.firstName || name.split(" ")[0] || "").toLowerCase().replace(/[^a-z0-9]/g, "");
             const dept = emp.department || "Sales";
             const deptClean = dept.toLowerCase().replace(/[^a-z0-9]/g, "");
             const email = emp.email || `${firstName}.${deptClean}@omissioncrafting.com`;
-
-            // If name already matches a core preset (Adam, Marcus Vance, Elena Rostova, Sarah Jenkins, Divyanshi, Karan)
-            const isCoreManager = Object.values(PROFILES).some((p) => (p.name || "").toLowerCase() === name.toLowerCase());
-            if (isCoreManager) return;
-
             const initials = getUserInitials(name);
+
+            const coreKey = resolveCoreProfileKey(emp);
+            if (coreKey && merged[coreKey]) {
+              merged[coreKey] = {
+                ...merged[coreKey],
+                name,
+                initials,
+                email: emp.email || merged[coreKey].email,
+              };
+              return;
+            }
+
+            // Skip static sales_karan duplicate if Karan is already in PROFILES
+            if (name.toLowerCase() === (merged.sales_karan?.name || "").toLowerCase() && dept.toLowerCase().includes("sales")) {
+              return;
+            }
 
             merged[id] = {
               id,
@@ -240,10 +287,22 @@ export function AuthProvider({ children }) {
           });
 
           setProfiles(merged);
+          setCurrentUser((prev) => {
+            if (!prev) return prev;
+            const live = merged[prev.id];
+            if (live) {
+              return { ...prev, ...live, initials: getUserInitials(live.name) };
+            }
+            return prev;
+          });
         }
       })
       .catch((err) => console.error("Error loading dynamic profiles in AuthContext:", err));
   }, []);
+
+  useEffect(() => {
+    refreshProfiles();
+  }, [refreshProfiles]);
 
   useEffect(() => {
     try {
@@ -288,6 +347,7 @@ export function AuthProvider({ children }) {
         switchProfile,
         login,
         logout,
+        refreshProfiles,
       }}
     >
       {children}

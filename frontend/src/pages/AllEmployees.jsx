@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { Search, Plus, ArrowLeft, Users, Filter, ArrowUpDown, Calendar as CalendarIcon, Trash2, RefreshCw, X } from "lucide-react";
 import api from "../api";
+import { useAuth } from "../context/AuthContext";
 import "./EmployeeCards.css";
 
 const initialForm = {
@@ -90,6 +91,7 @@ const isDeprovisioned = (e) => isOffboarded(e) && !isHandover(e) && !isClearance
 
 function AllEmployees() {
   const navigate = useNavigate();
+  const { refreshProfiles } = useAuth();
   const [isAdding, setIsAdding] = useState(false);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(initialForm);
@@ -152,6 +154,7 @@ function AllEmployees() {
     try {
       const payload = editId ? { ...form, _id: editId } : form;
       await api.post("/api/employees", payload);
+      refreshProfiles?.();
       setIsAdding(false);
       setEditId(null);
     } catch (err) {
@@ -167,6 +170,7 @@ function AllEmployees() {
     try {
       await api.delete(`/api/employees/${id}`);
       setEmployees((prev) => prev.filter((emp) => emp._id !== id));
+      refreshProfiles?.();
     } catch {
       alert("Failed to delete employee.");
     }
