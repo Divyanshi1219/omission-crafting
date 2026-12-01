@@ -225,7 +225,7 @@ const resolveCoreProfileKey = (emp) => {
   if (job.includes("lead manager") || dept.includes("lead manager") || email === "leadmanager@omissioncrafting.com") {
     return "lead_manager";
   }
-  if (job.includes("coordinator") || dept.includes("coordinator") || email === "coordinator@omissioncrafting.com") {
+  if (dept.includes("coordinator")) {
     return "coordinator";
   }
   if (email === "divyanshi.sales@omissioncrafting.com") {

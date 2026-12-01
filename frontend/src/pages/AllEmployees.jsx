@@ -298,6 +298,7 @@ function AllEmployees() {
                     <option>Stock Room</option>
                     <option>Production Room</option>
                     <option>Lead Manager</option>
+                    <option>Coordinator</option>
                     <option>Sales</option>
                     <option>IT</option>
                     <option>HR</option>
