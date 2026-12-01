@@ -1,13 +1,15 @@
 .item-console-page {
-  padding: 24px;
-  max-width: 960px;
-  margin: 0 auto;
+  padding: 8px 4px 28px 4px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .console-header-container {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
+  gap: 14px;
   margin-bottom: 20px;
 }
 
