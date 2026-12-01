@@ -6820,6 +6820,25 @@ function OrderManagement() {
 
   const isCoordTotalListView = (currentStage === 'sample' || currentStage === 'partial') && currentSubStage === 'coord-total';
 
+  const parseOrderSeriesNum = (item) => {
+    const raw = String(item?.orderId || '').trim().toUpperCase();
+    const match = raw.match(/^ORD-?(\d+)$/);
+    return match ? parseInt(match[1], 10) : null;
+  };
+
+  const compareOrderSeriesDesc = (a, b) => {
+    const numA = parseOrderSeriesNum(a);
+    const numB = parseOrderSeriesNum(b);
+    if (numA !== null && numB !== null) {
+      if (numB !== numA) return numB - numA;
+    } else if (numA !== null) {
+      return -1;
+    } else if (numB !== null) {
+      return 1;
+    }
+    return new Date(b?.createdAt || b?.updatedAt || 0) - new Date(a?.createdAt || a?.updatedAt || 0);
+  };
+
   const matchingLeads = isCoordTotalListView
     ? allStageLeads.flatMap((item) => {
         const rows = [];
@@ -6874,7 +6893,9 @@ function OrderManagement() {
         }
         return rows;
       })
-    : allStageLeads;
+    : (currentWorkflow === 'dtf' && currentSubStage === 'all')
+      ? [...allStageLeads].sort(compareOrderSeriesDesc)
+      : allStageLeads;
 
   useEffect(() => {
     if (editId && location.pathname !== '/order/create-lead') {
