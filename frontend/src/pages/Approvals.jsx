@@ -36,7 +36,8 @@ import {
   Save,
   X,
   Settings,
-  BookmarkCheck
+  BookmarkCheck,
+  ChevronDown
 } from "lucide-react";
 import api from "../api";
 import { useAuth } from "../context/AuthContext";
@@ -167,13 +168,51 @@ export default function Approvals({ defaultTab = "all" }) {
   const SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
   const [orderReservations, setOrderReservations] = useState([]);
   const [stocks, setStocks] = useState([]);
+  const [loadingStocks, setLoadingStocks] = useState(false);
   const [showReserveModal, setShowReserveModal] = useState(false);
+  const [selectedReserveProduct, setSelectedReserveProduct] = useState("");
+  const [reserveProductSearch, setReserveProductSearch] = useState("");
+  const [reserveVariantSearch, setReserveVariantSearch] = useState("");
+  const [openReserveDropdown, setOpenReserveDropdown] = useState(null); // null | "product" | "variant"
   const [selectedReserveStockId, setSelectedReserveStockId] = useState("");
   const [selectedReserveSize, setSelectedReserveSize] = useState("M");
   const [reserveQty, setReserveQty] = useState(1);
   const [reserveNotes, setReserveNotes] = useState("");
   const [isSubmittingReserve, setIsSubmittingReserve] = useState(false);
   const [clickedReserveItem, setClickedReserveItem] = useState(null);
+  const reserveUserTouchedRef = useRef(false);
+  const reserveProductDropdownRef = useRef(null);
+  const reserveVariantDropdownRef = useRef(null);
+
+  useEffect(() => {
+    if (!openReserveDropdown) return;
+    const handleOutsideClick = (e) => {
+      if (
+        openReserveDropdown === "product" &&
+        reserveProductDropdownRef.current &&
+        !reserveProductDropdownRef.current.contains(e.target)
+      ) {
+        setOpenReserveDropdown(null);
+      } else if (
+        openReserveDropdown === "variant" &&
+        reserveVariantDropdownRef.current &&
+        !reserveVariantDropdownRef.current.contains(e.target)
+      ) {
+        setOpenReserveDropdown(null);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === "Escape") {
+        setOpenReserveDropdown(null);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [openReserveDropdown]);
 
   // Release Modal State with mandatory notes (*)
   const [releaseModal, setReleaseModal] = useState({
@@ -189,16 +228,99 @@ export default function Approvals({ defaultTab = "all" }) {
     isSubmitting: false,
   });
 
-  const getAvailableStock = (stockId, size) => {
-    if (!stockId || !size) return 0;
-    const sel = stocks.find((s) => s._id === stockId);
-    if (!sel) return 0;
-    const phys = Number(sel.sizes?.[size] || 0);
-    const resv = (sel.reservations || [])
+  const getStockSizeAvailable = (stock, size) => {
+    if (!stock || !size) return 0;
+    const phys = Number(stock.sizes?.[size] || 0);
+    const resv = (stock.reservations || [])
       .filter((r) => r.size === size && r.status === "Active")
       .reduce((a, b) => a + (b.quantity || 0), 0);
     return Math.max(0, phys - resv);
   };
+
+  const getStockTotalAvailable = (stock) => {
+    if (!stock) return 0;
+    return SIZES.reduce((acc, sz) => acc + getStockSizeAvailable(stock, sz), 0);
+  };
+
+  const getAvailableStock = (stockId, size) => {
+    if (!stockId || !size) return 0;
+    const sel = stocks.find((s) => s._id === stockId);
+    return getStockSizeAvailable(sel, size);
+  };
+
+  const getReserveColorHex = (colour) => {
+    const c = String(colour || "").toLowerCase().trim();
+    if (c.includes("black")) return "#0f172a";
+    if (c.includes("white") || c.includes("without color")) return "#cbd5e1";
+    if (c.includes("navy")) return "#1e3a8a";
+    if (c.includes("sky") || c.includes("light blue")) return "#38bdf8";
+    if (c.includes("blue")) return "#2563eb";
+    if (c.includes("orange")) return "#ea580c";
+    if (c.includes("red") || c.includes("maroon")) return "#dc2626";
+    if (c.includes("green")) return "#16a34a";
+    if (c.includes("grey") || c.includes("gray")) return "#64748b";
+    if (c.includes("yellow")) return "#eab308";
+    if (c.includes("purple")) return "#9333ea";
+    if (c.includes("pink")) return "#ec4899";
+    return "#94a3b8";
+  };
+
+  const reserveProductGroups = useMemo(() => {
+    const groupMap = new Map();
+    (stocks || []).forEach((s) => {
+      const label = String(s.product || "Other").trim() || "Other";
+      const key = label.toLowerCase();
+      if (!groupMap.has(key)) {
+        groupMap.set(key, {
+          key,
+          label,
+          items: [],
+          totalFree: 0,
+        });
+      }
+      const grp = groupMap.get(key);
+      grp.items.push(s);
+      grp.totalFree += getStockTotalAvailable(s);
+    });
+
+    const groups = Array.from(groupMap.values());
+    groups.forEach((grp) => {
+      grp.items.sort((a, b) => {
+        const colCmp = String(a.colour || "").localeCompare(String(b.colour || ""), undefined, { sensitivity: "base" });
+        if (colCmp !== 0) return colCmp;
+        return String(a.cut || "").localeCompare(String(b.cut || ""), undefined, { sensitivity: "base" });
+      });
+    });
+    groups.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
+    return groups;
+  }, [stocks]);
+
+  const filteredReserveProducts = useMemo(() => {
+    const q = reserveProductSearch.trim().toLowerCase();
+    if (!q) return reserveProductGroups;
+    return reserveProductGroups.filter((g) => g.label.toLowerCase().includes(q));
+  }, [reserveProductGroups, reserveProductSearch]);
+
+  const activeReserveProductGroup = useMemo(() => {
+    if (!selectedReserveProduct) return null;
+    return reserveProductGroups.find((g) => g.key === selectedReserveProduct) || null;
+  }, [reserveProductGroups, selectedReserveProduct]);
+
+  const filteredReserveVariants = useMemo(() => {
+    if (!activeReserveProductGroup) return [];
+    const q = reserveVariantSearch.trim().toLowerCase();
+    if (!q) return activeReserveProductGroup.items;
+    return activeReserveProductGroup.items.filter((s) => {
+      const col = String(s.colour || "").toLowerCase();
+      const cut = String(s.cut || "").toLowerCase();
+      const loc = String(s.location || "").toLowerCase();
+      return col.includes(q) || cut.includes(q) || loc.includes(q);
+    });
+  }, [activeReserveProductGroup, reserveVariantSearch]);
+
+  const selectedReserveStock = useMemo(() => {
+    return stocks.find((s) => s._id === selectedReserveStockId) || null;
+  }, [stocks, selectedReserveStockId]);
 
   const currentReserveAvail = useMemo(() => {
     return getAvailableStock(selectedReserveStockId, selectedReserveSize);
@@ -222,12 +344,19 @@ export default function Approvals({ defaultTab = "all" }) {
 
   const fetchWarehouseStocks = async () => {
     try {
+      setLoadingStocks(true);
       const res = await api.get("/api/stock-room");
       if (res.data?.success) {
-        setStocks(res.data.data || []);
+        const list = res.data.data || [];
+        setStocks(list);
+        return list;
       }
+      return [];
     } catch (err) {
       console.warn("Could not fetch warehouse stocks:", err.message);
+      return [];
+    } finally {
+      setLoadingStocks(false);
     }
   };
 
@@ -844,61 +973,189 @@ export default function Approvals({ defaultTab = "all" }) {
   };
 
   
-  const handleOpenReserveModal = (item = null) => {
+  const applyInitialReserveSelection = (stockList, item) => {
+    const refItem = item || (selectedOrder?.items?.length > 0 ? selectedOrder.items[0] : null);
+    const itSz = String(refItem?.size || "M").toUpperCase();
+    const chosenSize = SIZES.includes(itSz) ? itSz : "M";
+    setSelectedReserveSize(chosenSize);
+
+    if (!stockList || stockList.length === 0) {
+      setSelectedReserveProduct("");
+      setSelectedReserveStockId("");
+      setReserveQty(0);
+      return;
+    }
+
+    const itName = String(refItem?.item || refItem?.enterItem || refItem?.itemType || "").trim().toLowerCase();
+    const itCol = String(refItem?.color || "").trim().toLowerCase();
+    const itFabric = String(refItem?.fabric || "").trim().toLowerCase();
+    const itQty = Number(refItem?.quantity) || 1;
+
+    if (!itName) {
+      setSelectedReserveProduct("");
+      setSelectedReserveStockId("");
+      setReserveQty(1);
+      return;
+    }
+
+    // Match product category: exact match first, then closest substring match
+    const uniqueProducts = Array.from(
+      new Set(stockList.map((s) => String(s.product || "").trim().toLowerCase()).filter(Boolean))
+    );
+    let matchedProductKey = uniqueProducts.find((p) => p === itName) || "";
+    if (!matchedProductKey) {
+      const partial = uniqueProducts
+        .filter((p) => p.includes(itName) || itName.includes(p))
+        .sort((a, b) => Math.abs(a.length - itName.length) - Math.abs(b.length - itName.length));
+      matchedProductKey = partial[0] || "";
+    }
+
+    if (!matchedProductKey) {
+      setSelectedReserveProduct("");
+      setSelectedReserveStockId("");
+      setReserveQty(1);
+      return;
+    }
+
+    setSelectedReserveProduct(matchedProductKey);
+
+    const productVariants = stockList.filter(
+      (s) => String(s.product || "").trim().toLowerCase() === matchedProductKey
+    );
+
+    // Score variants by colour, fabric/cut, and live availability in chosenSize
+    let bestVariant = productVariants[0];
+    let bestScore = -1;
+    productVariants.forEach((s) => {
+      const sCol = String(s.colour || "").trim().toLowerCase();
+      const sCut = String(s.cut || "").trim().toLowerCase();
+      const sizeAvail = getStockSizeAvailable(s, chosenSize);
+      const totalAvail = getStockTotalAvailable(s);
+
+      let score = 0;
+      if (itCol) {
+        if (sCol === itCol) score += 12;
+        else if (sCol.includes(itCol) || itCol.includes(sCol)) score += 6;
+      }
+      if (itFabric) {
+        if (sCut === itFabric) score += 8;
+        else if (sCut.includes(itFabric) || itFabric.includes(sCut)) score += 4;
+      }
+      if (sizeAvail > 0) score += 3;
+      if (totalAvail > 0) score += 1;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestVariant = s;
+      }
+    });
+
+    if (bestVariant) {
+      setSelectedReserveStockId(bestVariant._id);
+      const avail = getStockSizeAvailable(bestVariant, chosenSize);
+      setReserveQty(avail > 0 ? (item ? Math.min(itQty, avail) : 1) : 0);
+    } else {
+      setSelectedReserveStockId("");
+      setReserveQty(0);
+    }
+  };
+
+  const handleOpenReserveModal = async (item = null) => {
     if (!selectedOrder) return;
-    fetchWarehouseStocks();
+    reserveUserTouchedRef.current = false;
     setClickedReserveItem(item);
+    setReserveProductSearch("");
+    setReserveVariantSearch("");
+    setOpenReserveDropdown(null);
     setShowReserveModal(true);
 
-    if (item) {
-      const itName = (item.item || item.enterItem || item.itemType || "").toLowerCase();
-      const itCol = (item.color || "").toLowerCase();
-      const itSz = (item.size || "M").toUpperCase();
-      const itQty = Number(item.quantity) || 1;
+    if (stocks.length > 0) {
+      applyInitialReserveSelection(stocks, item);
+    } else {
+      setSelectedReserveProduct("");
+      setSelectedReserveStockId("");
+      setReserveQty(1);
+    }
 
-      let matched = stocks.find((s) => {
-        const sProd = (s.product || "").toLowerCase();
-        const sCol = (s.colour || "").toLowerCase();
-        return (sProd.includes(itName) || itName.includes(sProd)) && (sCol.includes(itCol) || itCol.includes(sCol));
+    const freshStocks = await fetchWarehouseStocks();
+    if (!reserveUserTouchedRef.current && freshStocks.length > 0) {
+      applyInitialReserveSelection(freshStocks, item);
+    }
+  };
+
+  const handleSelectReserveProduct = (productKey) => {
+    reserveUserTouchedRef.current = true;
+    setSelectedReserveProduct(productKey);
+    setReserveProductSearch("");
+    setReserveVariantSearch("");
+    setOpenReserveDropdown(null);
+
+    const grp = reserveProductGroups.find((g) => g.key === productKey);
+    const variants = grp?.items || [];
+    if (variants.length === 0) {
+      setSelectedReserveStockId("");
+      setReserveQty(0);
+      return;
+    }
+
+    const itCol = String(clickedReserveItem?.color || "").trim().toLowerCase();
+    const itFabric = String(clickedReserveItem?.fabric || "").trim().toLowerCase();
+    const reqQty = Number(clickedReserveItem?.quantity) || 1;
+
+    const best =
+      variants.find((s) => {
+        const sCol = String(s.colour || "").trim().toLowerCase();
+        const colMatch = itCol && (sCol === itCol || sCol.includes(itCol) || itCol.includes(sCol));
+        return colMatch && getStockSizeAvailable(s, selectedReserveSize) > 0;
+      }) ||
+      variants.find((s) => {
+        const sCut = String(s.cut || "").trim().toLowerCase();
+        const fabMatch = itFabric && (sCut.includes(itFabric) || itFabric.includes(sCut));
+        return fabMatch && getStockSizeAvailable(s, selectedReserveSize) > 0;
+      }) ||
+      variants.find((s) => getStockSizeAvailable(s, selectedReserveSize) > 0) ||
+      variants.find((s) => getStockTotalAvailable(s) > 0) ||
+      variants[0];
+
+    setSelectedReserveStockId(best._id);
+    const avail = getStockSizeAvailable(best, selectedReserveSize);
+    if (avail > 0) {
+      setReserveQty(clickedReserveItem?.quantity ? Math.min(reqQty, avail) : 1);
+    } else {
+      setReserveQty(0);
+    }
+  };
+
+  const handleSelectReserveVariant = (stock) => {
+    reserveUserTouchedRef.current = true;
+    setSelectedReserveStockId(stock._id);
+    setOpenReserveDropdown(null);
+    const avail = getStockSizeAvailable(stock, selectedReserveSize);
+    if (avail <= 0) {
+      setReserveQty(0);
+    } else {
+      const reqQty = Number(clickedReserveItem?.quantity) || 1;
+      setReserveQty((prev) => {
+        const current = Number(prev) || 0;
+        if (current <= 0) return Math.min(reqQty, avail);
+        return Math.min(current, avail);
       });
-      if (!matched) {
-        matched = stocks.find((s) => {
-          const sProd = (s.product || "").toLowerCase();
-          return sProd.includes(itName) || itName.includes(sProd);
-        }) || stocks[0];
-      }
+    }
+  };
 
-      if (matched) {
-        setSelectedReserveStockId(matched._id);
-        const chosenSize = SIZES.includes(itSz) ? itSz : "M";
-        setSelectedReserveSize(chosenSize);
-        const avail = getAvailableStock(matched._id, chosenSize);
-        setReserveQty(avail > 0 ? Math.min(itQty, avail) : 0);
-      }
-    } else if (selectedOrder.items?.length > 0) {
-      const first = selectedOrder.items[0];
-      const itName = (first.item || first.enterItem || first.itemType || "").toLowerCase();
-      const itCol = (first.color || "").toLowerCase();
-      const itSz = (first.size || "M").toUpperCase();
-
-      let matched = stocks.find((s) => {
-        const sProd = (s.product || "").toLowerCase();
-        const sCol = (s.colour || "").toLowerCase();
-        return (sProd.includes(itName) || itName.includes(sProd)) && (sCol.includes(itCol) || itCol.includes(sCol));
-      }) || stocks[0];
-
-      if (matched) {
-        setSelectedReserveStockId(matched._id);
-        const chosenSize = SIZES.includes(itSz) ? itSz : "M";
-        setSelectedReserveSize(chosenSize);
-        const avail = getAvailableStock(matched._id, chosenSize);
-        setReserveQty(avail > 0 ? 1 : 0);
-      }
-    } else if (stocks.length > 0) {
-      setSelectedReserveStockId(stocks[0]._id);
-      setSelectedReserveSize("M");
-      const avail = getAvailableStock(stocks[0]._id, "M");
-      setReserveQty(avail > 0 ? 1 : 0);
+  const handleSelectReserveSize = (sz) => {
+    reserveUserTouchedRef.current = true;
+    setSelectedReserveSize(sz);
+    const avail = getAvailableStock(selectedReserveStockId, sz);
+    if (avail <= 0) {
+      setReserveQty(0);
+    } else {
+      const reqQty = Number(clickedReserveItem?.quantity) || 1;
+      setReserveQty((prev) => {
+        const current = Number(prev) || 0;
+        if (current <= 0) return Math.min(reqQty, avail);
+        return Math.min(current, avail);
+      });
     }
   };
 
@@ -6735,8 +6992,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
           onClick={() => setShowReserveModal(false)}
         >
           <div
-            className="task-modal-card"
-            style={{ maxWidth: "520px" }}
+            className="task-modal-card reserve-modal-card"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="task-modal-header">
@@ -6748,108 +7004,390 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                 type="button"
                 onClick={() => setShowReserveModal(false)}
                 style={{ background: "none", border: "none", cursor: "pointer", color: "#64748b" }}
+                aria-label="Close reservation modal"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleCreateReservation}>
-              <div className="task-modal-body">
+            <form onSubmit={handleCreateReservation} className="reserve-modal-form">
+              <div className="task-modal-body reserve-modal-body">
                 {clickedReserveItem && (
-                  <div style={{
-                    background: "#eff6ff",
-                    border: "1px solid #bfdbfe",
-                    borderRadius: "8px",
-                    padding: "10px 14px",
-                    fontSize: "12.5px",
-                    color: "#1e40af"
-                  }}>
-                    Reserving for item: <strong>{clickedReserveItem.item || clickedReserveItem.enterItem || "Apparel"}</strong>
-                    {clickedReserveItem.color ? ` (${clickedReserveItem.color})` : ""}
-                    {clickedReserveItem.size ? ` • Size ${clickedReserveItem.size}` : ""}
-                    {clickedReserveItem.quantity ? ` • Qty: ${clickedReserveItem.quantity} pcs` : ""}
+                  <div className="reserve-context-banner">
+                    <div>
+                      <span className="reserve-context-label">Order Item:</span>{" "}
+                      <strong>{clickedReserveItem.item || clickedReserveItem.enterItem || "Apparel"}</strong>
+                      {clickedReserveItem.fabric ? ` • ${clickedReserveItem.fabric}` : ""}
+                      {clickedReserveItem.color ? ` • ${clickedReserveItem.color}` : ""}
+                      {clickedReserveItem.size ? ` • Size ${clickedReserveItem.size}` : ""}
+                      {clickedReserveItem.quantity ? ` • Qty: ${clickedReserveItem.quantity} pcs` : ""}
+                    </div>
                   </div>
                 )}
 
-                <div className="task-modal-field">
-                  <label>Select Warehouse Stock Product & Colour</label>
-                  <select
-                    value={selectedReserveStockId}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      setSelectedReserveStockId(id);
-                      const avail = getAvailableStock(id, selectedReserveSize);
-                      if (reserveQty > avail) setReserveQty(avail > 0 ? 1 : 0);
-                    }}
-                    required
-                    style={{ border: "1px solid #cbd5e1", borderRadius: "8px", padding: "9px" }}
-                  >
-                    <option value="">Select stock item...</option>
-                    {stocks.map((s) => {
-                      const totalAvail = SIZES.reduce((acc, sz) => acc + getAvailableStock(s._id, sz), 0);
-                      return (
-                        <option key={s._id} value={s._id}>
-                          {s.product} - {s.colour} ({totalAvail} pcs free)
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
+                {/* STEP 1: GARMENT TYPE DROPDOWN */}
+                <div className="reserve-step-block" ref={reserveProductDropdownRef}>
+                  <div className="reserve-step-header">
+                    <span className="reserve-step-title">
+                      <span className="reserve-step-badge">1</span>
+                      What do you want to reserve?
+                    </span>
+                    <span className="reserve-step-meta">
+                      {loadingStocks && reserveProductGroups.length === 0
+                        ? "Loading catalog..."
+                        : `${reserveProductGroups.length} product ${reserveProductGroups.length === 1 ? "type" : "types"}`}
+                    </span>
+                  </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                  <div className="task-modal-field">
-                    <label>Size</label>
-                    <select
-                      value={selectedReserveSize}
-                      onChange={(e) => {
-                        const sz = e.target.value;
-                        setSelectedReserveSize(sz);
-                        const avail = getAvailableStock(selectedReserveStockId, sz);
-                        if (reserveQty > avail) setReserveQty(avail > 0 ? 1 : 0);
-                      }}
-                      style={{ border: "1px solid #cbd5e1", borderRadius: "8px", padding: "9px" }}
+                  <div className="reserve-dropdown">
+                    <button
+                      type="button"
+                      className={`reserve-dropdown-trigger ${openReserveDropdown === "product" ? "is-open" : ""}`}
+                      onClick={() =>
+                        setOpenReserveDropdown((prev) => (prev === "product" ? null : "product"))
+                      }
+                      aria-expanded={openReserveDropdown === "product"}
+                      aria-haspopup="listbox"
                     >
-                      {SIZES.map((sz) => {
-                        const szAvail = getAvailableStock(selectedReserveStockId, sz);
-                        return (
-                          <option key={sz} value={sz}>
-                            {sz} ({szAvail} available)
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
+                      {activeReserveProductGroup ? (
+                        <span className="reserve-dropdown-value">
+                          <span className="reserve-dropdown-value-main">
+                            {activeReserveProductGroup.label}
+                          </span>
+                          <span className="reserve-dropdown-value-meta">
+                            <span className={activeReserveProductGroup.totalFree > 0 ? "reserve-free-text" : "reserve-out-text"}>
+                              {activeReserveProductGroup.totalFree} free
+                            </span>
+                            <span>• {activeReserveProductGroup.items.length} {activeReserveProductGroup.items.length === 1 ? "option" : "options"}</span>
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="reserve-dropdown-placeholder">
+                          {loadingStocks ? "Loading garment types..." : "Select garment type (e.g. Hoodie, T-Shirt)..."}
+                        </span>
+                      )}
+                      <ChevronDown
+                        size={16}
+                        className={`reserve-dropdown-chevron ${openReserveDropdown === "product" ? "is-rotated" : ""}`}
+                      />
+                    </button>
 
-                  <div className="task-modal-field">
-                    <label>
-                      Quantity to Reserve
-                      <span style={{ fontSize: "11px", color: currentReserveAvail > 0 ? "#16a34a" : "#dc2626", marginLeft: "6px" }}>
-                        ({currentReserveAvail} in stock)
-                      </span>
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max={currentReserveAvail}
-                      value={reserveQty}
-                      onChange={(e) => setReserveQty(Math.max(1, Number(e.target.value) || 0))}
-                      disabled={currentReserveAvail === 0}
-                      required
-                      style={{ border: "1px solid #cbd5e1", borderRadius: "8px", padding: "9px" }}
-                    />
+                    {openReserveDropdown === "product" && (
+                      <div className="reserve-dropdown-menu" role="listbox" aria-label="Garment types">
+                        <div className="reserve-dropdown-search-wrap">
+                          <Search size={14} className="reserve-variant-search-icon" />
+                          <input
+                            type="text"
+                            autoFocus
+                            value={reserveProductSearch}
+                            onChange={(e) => setReserveProductSearch(e.target.value)}
+                            placeholder="Search garment type..."
+                            className="reserve-variant-search-input"
+                          />
+                          {reserveProductSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setReserveProductSearch("")}
+                              className="reserve-variant-search-clear"
+                              aria-label="Clear garment search"
+                            >
+                              <X size={13} />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="reserve-dropdown-options">
+                          {filteredReserveProducts.length === 0 ? (
+                            <div className="reserve-dropdown-empty">
+                              {loadingStocks ? "Loading..." : `No garment types match "${reserveProductSearch}".`}
+                            </div>
+                          ) : (
+                            filteredReserveProducts.map((grp) => {
+                              const isSelected = selectedReserveProduct === grp.key;
+                              return (
+                                <button
+                                  key={grp.key}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  onClick={() => handleSelectReserveProduct(grp.key)}
+                                  className={`reserve-dropdown-option ${isSelected ? "is-selected" : ""} ${grp.totalFree === 0 ? "is-empty" : ""}`}
+                                >
+                                  <span className="reserve-dropdown-option-left">
+                                    <span className="reserve-dropdown-option-title">{grp.label}</span>
+                                    <span className="reserve-dropdown-option-sub">
+                                      {grp.items.length} {grp.items.length === 1 ? "option" : "options"}
+                                    </span>
+                                  </span>
+                                  <span className="reserve-dropdown-option-right">
+                                    <span className={grp.totalFree > 0 ? "reserve-free-text" : "reserve-out-text"}>
+                                      {grp.totalFree} free
+                                    </span>
+                                    {isSelected && <Check size={14} className="reserve-product-chip-check" />}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                <div className="task-modal-field">
+                {/* STEP 2: VARIANT DROPDOWN FOR SELECTED GARMENT TYPE */}
+                <div className="reserve-step-block" ref={reserveVariantDropdownRef}>
+                  <div className="reserve-step-header">
+                    <span className="reserve-step-title">
+                      <span className="reserve-step-badge">2</span>
+                      {activeReserveProductGroup
+                        ? `Select ${activeReserveProductGroup.label} Option`
+                        : "Select Variant (Colour & Cut / Fabric)"}
+                    </span>
+                    {activeReserveProductGroup && (
+                      <span className="reserve-step-meta">
+                        {activeReserveProductGroup.items.length} {activeReserveProductGroup.items.length === 1 ? "option" : "options"} available
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="reserve-dropdown">
+                    <button
+                      type="button"
+                      disabled={!activeReserveProductGroup}
+                      className={`reserve-dropdown-trigger ${openReserveDropdown === "variant" ? "is-open" : ""} ${!activeReserveProductGroup ? "is-disabled" : ""}`}
+                      onClick={() => {
+                        if (!activeReserveProductGroup) return;
+                        setOpenReserveDropdown((prev) => (prev === "variant" ? null : "variant"));
+                      }}
+                      aria-expanded={openReserveDropdown === "variant"}
+                      aria-haspopup="listbox"
+                    >
+                      {!activeReserveProductGroup ? (
+                        <span className="reserve-dropdown-placeholder">
+                          Select a garment type in Step 1 first...
+                        </span>
+                      ) : selectedReserveStock ? (
+                        <span className="reserve-dropdown-value">
+                          <span className="reserve-dropdown-value-left">
+                            <span
+                              className="reserve-color-dot"
+                              style={{ backgroundColor: getReserveColorHex(selectedReserveStock.colour) }}
+                            />
+                            <span className="reserve-dropdown-value-main">
+                              {selectedReserveStock.colour || "Default"}
+                            </span>
+                            {selectedReserveStock.cut && (
+                              <span className="reserve-cut-badge">{selectedReserveStock.cut}</span>
+                            )}
+                          </span>
+                          <span className="reserve-dropdown-value-meta">
+                            <span className={getStockSizeAvailable(selectedReserveStock, selectedReserveSize) > 0 ? "reserve-free-text" : "reserve-out-text"}>
+                              {getStockSizeAvailable(selectedReserveStock, selectedReserveSize)} free in {selectedReserveSize}
+                            </span>
+                            <span>• {getStockTotalAvailable(selectedReserveStock)} total</span>
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="reserve-dropdown-placeholder">
+                          Select {activeReserveProductGroup.label} colour &amp; cut...
+                        </span>
+                      )}
+                      <ChevronDown
+                        size={16}
+                        className={`reserve-dropdown-chevron ${openReserveDropdown === "variant" ? "is-rotated" : ""}`}
+                      />
+                    </button>
+
+                    {openReserveDropdown === "variant" && activeReserveProductGroup && (
+                      <div className="reserve-dropdown-menu" role="listbox" aria-label="Garment variants">
+                        <div className="reserve-dropdown-search-wrap">
+                          <Search size={14} className="reserve-variant-search-icon" />
+                          <input
+                            type="text"
+                            autoFocus
+                            value={reserveVariantSearch}
+                            onChange={(e) => setReserveVariantSearch(e.target.value)}
+                            placeholder={`Search ${activeReserveProductGroup.label} by colour, cut, or location...`}
+                            className="reserve-variant-search-input"
+                          />
+                          {reserveVariantSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setReserveVariantSearch("")}
+                              className="reserve-variant-search-clear"
+                              aria-label="Clear variant search"
+                            >
+                              <X size={13} />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="reserve-dropdown-options">
+                          {filteredReserveVariants.length === 0 ? (
+                            <div className="reserve-dropdown-empty">
+                              No {activeReserveProductGroup.label} options match "{reserveVariantSearch}".
+                            </div>
+                          ) : (
+                            filteredReserveVariants.map((s) => {
+                              const isSelected = selectedReserveStockId === s._id;
+                              const totalAvail = getStockTotalAvailable(s);
+                              const sizeAvail = getStockSizeAvailable(s, selectedReserveSize);
+                              return (
+                                <button
+                                  key={s._id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  onClick={() => handleSelectReserveVariant(s)}
+                                  className={`reserve-dropdown-option ${isSelected ? "is-selected" : ""} ${totalAvail === 0 ? "is-empty" : ""}`}
+                                >
+                                  <span className="reserve-dropdown-option-left">
+                                    <span
+                                      className="reserve-color-dot"
+                                      style={{ backgroundColor: getReserveColorHex(s.colour) }}
+                                    />
+                                    <span className="reserve-dropdown-option-title">{s.colour || "Default"}</span>
+                                    {s.cut && <span className="reserve-cut-badge">{s.cut}</span>}
+                                    {s.location && <span className="reserve-loc-text">{s.location}</span>}
+                                  </span>
+
+                                  <span className="reserve-dropdown-option-right">
+                                    <span className="reserve-variant-stock">
+                                      <span className={`reserve-size-pill-count ${sizeAvail > 0 ? "in-stock" : "no-stock"}`}>
+                                        {sizeAvail} free in {selectedReserveSize}
+                                      </span>
+                                      <span className="reserve-total-muted">
+                                        {totalAvail > 0 ? `${totalAvail} total` : "Out of stock"}
+                                      </span>
+                                    </span>
+                                    {isSelected && <Check size={14} className="reserve-product-chip-check" />}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* STEP 3: SIZE DROPDOWN & QUANTITY */}
+                <div className="reserve-step-block">
+                  <div className="reserve-step-header">
+                    <span className="reserve-step-title">
+                      <span className="reserve-step-badge">3</span>
+                      Size &amp; Quantity
+                    </span>
+                    {selectedReserveStock && (
+                      <span className="reserve-step-meta">
+                        {selectedReserveStock.product} • {selectedReserveStock.colour}
+                        {selectedReserveStock.cut ? ` (${selectedReserveStock.cut})` : ""}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="reserve-size-qty-grid">
+                    <div className="task-modal-field" style={{ margin: 0 }}>
+                      <label>Size</label>
+                      <select
+                        value={selectedReserveSize}
+                        onChange={(e) => handleSelectReserveSize(e.target.value)}
+                        disabled={!selectedReserveStockId}
+                      >
+                        {SIZES.map((sz) => {
+                          const szAvail = selectedReserveStockId ? getAvailableStock(selectedReserveStockId, sz) : 0;
+                          const isRequestedSize =
+                            clickedReserveItem?.size &&
+                            String(clickedReserveItem.size).toUpperCase() === sz;
+                          return (
+                            <option key={sz} value={sz}>
+                              {sz} ({szAvail} free){isRequestedSize ? " ★ Req" : ""}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    <div className="task-modal-field" style={{ margin: 0 }}>
+                      <label>
+                        Quantity to Reserve
+                        <span
+                          style={{
+                            fontSize: "11px",
+                            color: currentReserveAvail > 0 ? "#16a34a" : "#dc2626",
+                            marginLeft: "6px",
+                          }}
+                        >
+                          ({currentReserveAvail} available)
+                        </span>
+                      </label>
+                      <div className="reserve-qty-input-group">
+                        <input
+                          type="number"
+                          min="1"
+                          max={Math.max(1, currentReserveAvail)}
+                          value={reserveQty === 0 && currentReserveAvail > 0 ? "" : reserveQty}
+                          onChange={(e) => {
+                            reserveUserTouchedRef.current = true;
+                            const raw = e.target.value;
+                            if (raw === "") {
+                              setReserveQty(0);
+                              return;
+                            }
+                            const num = Math.max(0, Math.floor(Number(raw) || 0));
+                            setReserveQty(currentReserveAvail > 0 ? Math.min(num, currentReserveAvail) : num);
+                          }}
+                          disabled={!selectedReserveStockId || currentReserveAvail === 0}
+                          required
+                        />
+                        {selectedReserveStockId && currentReserveAvail > 0 && (
+                          <div className="reserve-quick-btns">
+                            {clickedReserveItem?.quantity > 0 &&
+                              Number(clickedReserveItem.quantity) <= currentReserveAvail && (
+                                <button
+                                  type="button"
+                                  className="reserve-quick-btn"
+                                  onClick={() => {
+                                    reserveUserTouchedRef.current = true;
+                                    setReserveQty(Number(clickedReserveItem.quantity));
+                                  }}
+                                >
+                                  Req ({clickedReserveItem.quantity})
+                                </button>
+                              )}
+                            <button
+                              type="button"
+                              className="reserve-quick-btn"
+                              onClick={() => {
+                                reserveUserTouchedRef.current = true;
+                                setReserveQty(currentReserveAvail);
+                              }}
+                            >
+                              Max
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  {selectedReserveStockId && currentReserveAvail > 0 && reserveQty > 0 && (
+                    <span className="reserve-after-hint">
+                      After reservation: <strong>{Math.max(0, currentReserveAvail - reserveQty)} pcs</strong> remaining in size {selectedReserveSize}
+                    </span>
+                  )}
+                </div>
+
+                <div className="task-modal-field" style={{ margin: 0 }}>
                   <label>Reservation Note / Tag (Optional)</label>
                   <input
                     type="text"
                     placeholder="e.g. Reserved for sample printing batch"
                     value={reserveNotes}
                     onChange={(e) => setReserveNotes(e.target.value)}
-                    style={{ border: "1px solid #cbd5e1", borderRadius: "8px", padding: "9px" }}
                   />
-                  <span style={{ fontSize: "11.5px", color: "#64748b", marginTop: "3px" }}>
+                  <span style={{ fontSize: "11.5px", color: "#64748b", marginTop: "3px", display: "block" }}>
                     Reserved stock will be held for up to 5 days before triggering overdue stock alerts.
                   </span>
                 </div>
@@ -6874,7 +7412,13 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingReserve || !selectedReserveStockId || currentReserveAvail === 0}
+                  disabled={
+                    isSubmittingReserve ||
+                    !selectedReserveStockId ||
+                    currentReserveAvail === 0 ||
+                    Number(reserveQty) <= 0 ||
+                    Number(reserveQty) > currentReserveAvail
+                  }
                   style={{
                     background: "#2563eb",
                     border: "none",
@@ -6882,9 +7426,23 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                     borderRadius: "6px",
                     fontSize: "13px",
                     fontWeight: 600,
-                    cursor: "pointer",
+                    cursor:
+                      isSubmittingReserve ||
+                      !selectedReserveStockId ||
+                      currentReserveAvail === 0 ||
+                      Number(reserveQty) <= 0 ||
+                      Number(reserveQty) > currentReserveAvail
+                        ? "not-allowed"
+                        : "pointer",
                     color: "#ffffff",
-                    opacity: isSubmittingReserve || !selectedReserveStockId || currentReserveAvail === 0 ? 0.6 : 1
+                    opacity:
+                      isSubmittingReserve ||
+                      !selectedReserveStockId ||
+                      currentReserveAvail === 0 ||
+                      Number(reserveQty) <= 0 ||
+                      Number(reserveQty) > currentReserveAvail
+                        ? 0.6
+                        : 1,
                   }}
                 >
                   {isSubmittingReserve ? "Reserving..." : "Confirm Reservation"}
