@@ -116,6 +116,11 @@ export default function InventoryAnalyticsPanel({
 
     const productMap = {};
     const now = new Date();
+    const orderQueryIds = new Set(
+      (leads || [])
+        .filter((l) => String(l.query || '').toLowerCase().trim() === 'order' && l.orderId)
+        .map((l) => String(l.orderId).trim())
+    );
 
     // Default prices per piece for valuation
     const priceMap = {
@@ -153,10 +158,12 @@ export default function InventoryAnalyticsPanel({
             sizesReserved[rSz] += rQty;
           }
 
-          // Check if reservation is overdue (> 5 days)
+          // Check if reservation is overdue (> 5 days) and belongs to an Order (not a Lead)
           if (r.createdAt) {
             const ageDays = (now.getTime() - new Date(r.createdAt).getTime()) / (1000 * 3600 * 24);
-            if (ageDays > 5) {
+            const resQuery = String(r.query || '').toLowerCase().trim();
+            const isOrder = resQuery === 'order' || (!resQuery && orderQueryIds.has(String(r.orderId || '').trim()));
+            if (ageDays > 5 && isOrder) {
               overdueCount += 1;
               overduePcs += rQty;
             }

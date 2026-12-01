@@ -229,7 +229,7 @@ const SEED_GARMENTS = [
 ];
 
 // Helper to calculate summary metrics
-const calculateMetrics = (stocks) => {
+const calculateMetrics = (stocks, orderQueryMap = new Map()) => {
   let totalItems = 0;
   let lowStockAlerts = 0;
   let itemsOutOfStock = 0;
@@ -267,7 +267,12 @@ const calculateMetrics = (stocks) => {
         const rQty = Number(r.quantity) || 0;
         activeReserved += rQty;
         const createdTime = new Date(r.createdAt || stock.createdAt || now).getTime();
-        if (now - createdTime >= FIVE_DAYS_MS) {
+        const resQuery = String(
+          r.query || orderQueryMap.get(String(r.orderId || "").trim()) || ""
+        )
+          .toLowerCase()
+          .trim();
+        if (now - createdTime >= FIVE_DAYS_MS && resQuery === "order") {
           overdueReservations += 1;
           overduePieces += rQty;
         }
@@ -308,13 +313,39 @@ router.get("/", async (req, res) => {
       });
     }
 
-    const metrics = calculateMetrics(stocks);
+    const uniqueOrderIds = [
+      ...new Set(
+        stocks.flatMap((st) =>
+          (st.reservations || []).map((r) => String(r.orderId || "").trim()).filter(Boolean)
+        )
+      ),
+    ];
+    const orderQueryMap = new Map();
+    if (uniqueOrderIds.length > 0) {
+      const matchedLeads = await Lead.find({ orderId: { $in: uniqueOrderIds } })
+        .select("orderId query")
+        .lean();
+      matchedLeads.forEach((l) => {
+        orderQueryMap.set(String(l.orderId || "").trim(), String(l.query || "").toLowerCase().trim());
+      });
+    }
+
+    const enrichedStocks = stocks.map((st) => {
+      const obj = st.toObject ? st.toObject() : { ...st };
+      obj.reservations = (obj.reservations || []).map((r) => ({
+        ...r,
+        query: orderQueryMap.get(String(r.orderId || "").trim()) || "",
+      }));
+      return obj;
+    });
+
+    const metrics = calculateMetrics(enrichedStocks, orderQueryMap);
 
     res.json({
       success: true,
-      count: stocks.length,
+      count: enrichedStocks.length,
       metrics,
-      data: stocks,
+      data: enrichedStocks,
     });
   } catch (error) {
     console.error("Error fetching stock room items:", error);
@@ -909,7 +940,17 @@ router.get("/all-reservations", async (req, res) => {
           item.orderStage = matched.orderStage || "";
           item.subStage = matched.subStage || "";
           item.query = matched.query || "";
+          item.isOverdue =
+            item.status === "Active" &&
+            item.daysReserved >= 5 &&
+            String(matched.query || "").toLowerCase().trim() === "order";
+        } else {
+          item.isOverdue = false;
         }
+      });
+    } else {
+      all.forEach((item) => {
+        item.isOverdue = false;
       });
     }
 

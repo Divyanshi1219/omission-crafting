@@ -152,7 +152,8 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
           const rQty = Number(r.quantity) || 0;
           activeReserved += rQty;
           const createdTime = new Date(r.createdAt || stock.createdAt || now).getTime();
-          if (now - createdTime >= FIVE_DAYS_MS) {
+          const resQuery = String(r.query || "").toLowerCase().trim();
+          if (now - createdTime >= FIVE_DAYS_MS && resQuery === "order") {
             overdueReservations += 1;
             overduePieces += rQty;
           }
@@ -304,9 +305,28 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
   const fetchAllReservations = async () => {
     try {
       setLoadingAllReservations(true);
-      const res = await api.get("/api/stock-room/all-reservations");
+      const [res, leadsRes] = await Promise.all([
+        api.get("/api/stock-room/all-reservations"),
+        api.get("/api/leads").catch(() => null),
+      ]);
       if (res.data?.success) {
-        setAllReservationsList(res.data.data || []);
+        const leadQueryMap = new Map();
+        (leadsRes?.data?.data || []).forEach((l) => {
+          const oid = String(l.orderId || "").trim().toLowerCase();
+          if (oid) leadQueryMap.set(oid, l);
+        });
+        const enriched = (res.data.data || []).map((r) => {
+          const oid = String(r.orderId || "").trim().toLowerCase();
+          const matched = leadQueryMap.get(oid);
+          const effectiveQuery = String(matched?.query || r.query || "").toLowerCase().trim();
+          return {
+            ...r,
+            query: effectiveQuery,
+            leadId: r.leadId || matched?._id || "",
+            isOverdue: r.status === "Active" && Number(r.daysReserved || 0) >= 5 && effectiveQuery === "order",
+          };
+        });
+        setAllReservationsList(enriched);
       }
     } catch (err) {
       console.error("Error loading all reservations:", err);
@@ -503,7 +523,9 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
     if (activeBox === "active_reserved") {
       list = list.filter((r) => r.status === "Active");
     } else if (activeBox === "overdue_reserved") {
-      list = list.filter((r) => r.isOverdue);
+      list = list.filter(
+        (r) => r.isOverdue && String(r.query || "").toLowerCase().trim() === "order"
+      );
     }
 
     if (resvSizeFilter !== "all") {
@@ -1249,32 +1271,42 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
                       </td>
                     </tr>
                   ) : (
-                    filteredAndSortedReservations.map((r, idx) => (
-                      <tr key={r._id || idx}>
+                    filteredAndSortedReservations.map((r, idx) => {
+                      const handleOpenOrder = async () => {
+                        const fromUrl = encodeURIComponent(window.location.pathname + window.location.search);
+                        if (r.leadId) {
+                          navigate(`/order/create-lead?id=${r.leadId}&from=${fromUrl}`);
+                          return;
+                        }
+                        try {
+                          const res = await api.get(`/api/leads?search=${encodeURIComponent(r.orderId || "")}`);
+                          const found = (res.data?.data || []).find(
+                            (l) => String(l.orderId || "").trim().toLowerCase() === String(r.orderId || "").trim().toLowerCase()
+                          );
+                          if (found?._id) {
+                            navigate(`/order/create-lead?id=${found._id}&from=${fromUrl}`);
+                          } else {
+                            showToast(`Order details not found for ${r.orderId}`);
+                          }
+                        } catch (_) {
+                          showToast(`Could not load details for ${r.orderId}`);
+                        }
+                      };
+                      return (
+                      <tr
+                        key={r._id || idx}
+                        onClick={handleOpenOrder}
+                        title="Click anywhere on this row to open order details"
+                        style={{ cursor: "pointer" }}
+                      >
                         <td style={{ textAlign: "center", color: "#94a3b8", fontSize: "12.5px" }}>{idx + 1}</td>
                         {resvVisibleColumns.orderId && (
                           <td style={{ fontWeight: 700, fontSize: "13px" }}>
                             <button
                               type="button"
-                              onClick={async () => {
-                                const fromUrl = encodeURIComponent(window.location.pathname + window.location.search);
-                                if (r.leadId) {
-                                  navigate(`/order/create-lead?id=${r.leadId}&from=${fromUrl}`);
-                                  return;
-                                }
-                                try {
-                                  const res = await api.get(`/api/leads?search=${encodeURIComponent(r.orderId || "")}`);
-                                  const found = (res.data?.data || []).find(
-                                    (l) => String(l.orderId || "").trim().toLowerCase() === String(r.orderId || "").trim().toLowerCase()
-                                  );
-                                  if (found?._id) {
-                                    navigate(`/order/create-lead?id=${found._id}&from=${fromUrl}`);
-                                  } else {
-                                    showToast(`Order details not found for ${r.orderId}`);
-                                  }
-                                } catch (_) {
-                                  showToast(`Could not load details for ${r.orderId}`);
-                                }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenOrder();
                               }}
                               title="Click to open full order details"
                               style={{
@@ -1365,7 +1397,8 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
                           </td>
                         )}
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -1907,7 +1940,7 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
                         </div>
                         {(() => {
                           const daysReserved = Math.floor((Date.now() - new Date(res.createdAt).getTime()) / (1000 * 60 * 60 * 24));
-                          const isOverdue = daysReserved >= 5;
+                          const isOverdue = daysReserved >= 5 && String(res.query || "").toLowerCase().trim() === "order";
                           return (
                             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                               <span className="demand-qty-badge" style={{ background: "#dcfce7", color: "#15803d" }}>
