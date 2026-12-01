@@ -163,7 +163,7 @@ export default function InventoryAnalyticsPanel({
             const ageDays = (now.getTime() - new Date(r.createdAt).getTime()) / (1000 * 3600 * 24);
             const resQuery = String(r.query || '').toLowerCase().trim();
             const isOrder = resQuery === 'order' || (!resQuery && orderQueryIds.has(String(r.orderId || '').trim()));
-            if (ageDays > 5 && isOrder) {
+            if (ageDays >= 5 && isOrder) {
               overdueCount += 1;
               overduePcs += rQty;
             }

@@ -650,12 +650,11 @@ function Dashboard() {
   // Compute live repeat customer rate linked to lead form field `repeatedOrder`
   const repeatCustomerStats = useMemo(() => {
     const ordersList = effectiveOverviewLeads.filter(l => l.query === 'order' || l.orderStage || l.totalQuantity);
-    const hasLiveOrders = isAdmin ? ordersList.length > 0 : (leadsLoaded && ordersList.length > 0);
-    const totalCount = hasLiveOrders ? ordersList.length : (effectiveOverviewLeads.length || (selectedOverviewEmployee === "all" ? 25 : 0));
-    
+    const totalCount = ordersList.length;
+
     // Count orders where repeatedOrder === "Yes" (matching create lead form radio value)
-    const repeatLeads = (hasLiveOrders ? ordersList : effectiveOverviewLeads).filter(l => (l.repeatedOrder || "").toLowerCase().trim() === "yes");
-    const repeatCount = hasLiveOrders ? repeatLeads.length : (hasLiveOrders ? 0 : (selectedOverviewEmployee === "all" ? 7 : 0));
+    const repeatLeads = ordersList.filter(l => (l.repeatedOrder || "").toLowerCase().trim() === "yes");
+    const repeatCount = repeatLeads.length;
     const firstTimeCount = Math.max(0, totalCount - repeatCount);
     // Zero-division safe
     const rate = totalCount > 0 ? Math.round((repeatCount / totalCount) * 100) : 0;
@@ -667,10 +666,10 @@ function Dashboard() {
       firstTimeCount,
       rate,
       target,
-      isLive: hasLiveOrders,
+      isLive: leadsLoaded,
       repeatLeads
     };
-  }, [effectiveOverviewLeads, leadsLoaded, isAdmin, selectedOverviewEmployee]);
+  }, [effectiveOverviewLeads, leadsLoaded]);
 
   // Compute live stage counts for Sample, Partial, Complete
   const stageStats = useMemo(() => {
