@@ -178,6 +178,7 @@ export default function Approvals({ defaultTab = "all" }) {
   const [selectedReserveSize, setSelectedReserveSize] = useState("M");
   const [reserveQty, setReserveQty] = useState(1);
   const [reserveNotes, setReserveNotes] = useState("");
+  const [reserveError, setReserveError] = useState("");
   const [isSubmittingReserve, setIsSubmittingReserve] = useState(false);
   const [clickedReserveItem, setClickedReserveItem] = useState(null);
   const reserveUserTouchedRef = useRef(false);
@@ -225,6 +226,7 @@ export default function Approvals({ defaultTab = "all" }) {
     quantity: 0,
     orderId: "",
     notes: "",
+    error: "",
     isSubmitting: false,
   });
 
@@ -276,11 +278,13 @@ export default function Approvals({ defaultTab = "all" }) {
           label,
           items: [],
           totalFree: 0,
+          sizeFree: 0,
         });
       }
       const grp = groupMap.get(key);
       grp.items.push(s);
       grp.totalFree += getStockTotalAvailable(s);
+      grp.sizeFree += getStockSizeAvailable(s, selectedReserveSize);
     });
 
     const groups = Array.from(groupMap.values());
@@ -293,7 +297,7 @@ export default function Approvals({ defaultTab = "all" }) {
     });
     groups.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
     return groups;
-  }, [stocks]);
+  }, [stocks, selectedReserveSize]);
 
   const filteredReserveProducts = useMemo(() => {
     const q = reserveProductSearch.trim().toLowerCase();
@@ -326,17 +330,25 @@ export default function Approvals({ defaultTab = "all" }) {
     return getAvailableStock(selectedReserveStockId, selectedReserveSize);
   }, [stocks, selectedReserveStockId, selectedReserveSize]);
 
+  const latestReservationOrderRef = useRef("");
+
   const fetchOrderReservations = async (ordId) => {
-    if (!ordId) {
+    const cleanOrdId = String(ordId || "").trim();
+    latestReservationOrderRef.current = cleanOrdId;
+    if (!cleanOrdId) {
       setOrderReservations([]);
       return;
     }
     try {
-      const res = await api.get(`/api/stock-room/reservations/order/${encodeURIComponent(ordId)}`);
+      const res = await api.get(`/api/stock-room/reservations/order/${encodeURIComponent(cleanOrdId)}`);
+      if (latestReservationOrderRef.current !== cleanOrdId) return;
       if (res.data?.success) {
         setOrderReservations(res.data.data || []);
+      } else {
+        setOrderReservations([]);
       }
     } catch (err) {
+      if (latestReservationOrderRef.current !== cleanOrdId) return;
       console.warn("Could not fetch order reservations:", err.message);
       setOrderReservations([]);
     }
@@ -1063,6 +1075,7 @@ export default function Approvals({ defaultTab = "all" }) {
   const handleOpenReserveModal = async (item = null) => {
     if (!selectedOrder) return;
     reserveUserTouchedRef.current = false;
+    setReserveError("");
     setClickedReserveItem(item);
     setReserveProductSearch("");
     setReserveVariantSearch("");
@@ -1085,6 +1098,7 @@ export default function Approvals({ defaultTab = "all" }) {
 
   const handleSelectReserveProduct = (productKey) => {
     reserveUserTouchedRef.current = true;
+    setReserveError("");
     setSelectedReserveProduct(productKey);
     setReserveProductSearch("");
     setReserveVariantSearch("");
@@ -1128,6 +1142,7 @@ export default function Approvals({ defaultTab = "all" }) {
 
   const handleSelectReserveVariant = (stock) => {
     reserveUserTouchedRef.current = true;
+    setReserveError("");
     setSelectedReserveStockId(stock._id);
     setOpenReserveDropdown(null);
     const avail = getStockSizeAvailable(stock, selectedReserveSize);
@@ -1145,6 +1160,7 @@ export default function Approvals({ defaultTab = "all" }) {
 
   const handleSelectReserveSize = (sz) => {
     reserveUserTouchedRef.current = true;
+    setReserveError("");
     setSelectedReserveSize(sz);
     const avail = getAvailableStock(selectedReserveStockId, sz);
     if (avail <= 0) {
@@ -1161,42 +1177,68 @@ export default function Approvals({ defaultTab = "all" }) {
 
   const handleCreateReservation = async (e) => {
     e.preventDefault();
-    if (!selectedOrder || !selectedReserveStockId) return;
-    const ordId = selectedOrder.orderId || selectedOrder.taskId;
-    if (!ordId) {
-      showToast("Selected order has no Order ID or Task ID.", "error");
+    if (isSubmittingReserve) return;
+    if (!selectedOrder || !selectedReserveStockId) {
+      setReserveError("Please select a product variant to reserve.");
       return;
     }
-    if (reserveQty <= 0) {
-      showToast("Reservation quantity must be at least 1 pc.", "error");
+    const ordId = selectedOrder.orderId || selectedOrder.taskId || selectedOrder._id;
+    if (!ordId) {
+      const msg = "Selected order has no Order ID or Task ID.";
+      setReserveError(msg);
+      showToast(msg, "error");
+      return;
+    }
+    const qty = Number(reserveQty);
+    if (!Number.isInteger(qty) || qty <= 0) {
+      const msg = "Reservation quantity must be a whole number of at least 1 pc.";
+      setReserveError(msg);
+      showToast(msg, "error");
       return;
     }
     const avail = getAvailableStock(selectedReserveStockId, selectedReserveSize);
-    if (reserveQty > avail) {
-      showToast(`Only ${avail} pcs available for size ${selectedReserveSize}.`, "error");
+    if (qty > avail) {
+      const msg = `Only ${avail} pcs available for size ${selectedReserveSize}.`;
+      setReserveError(msg);
+      showToast(msg, "error");
       return;
     }
 
     try {
+      setReserveError("");
       setIsSubmittingReserve(true);
-      const res = await api.post(`/api/stock-room/${selectedReserveStockId}/reserve`, {
+      const res = await api.post("/api/stock-room/reserve", {
+        stockId: selectedReserveStockId,
         orderId: ordId,
+        clientName: selectedOrder.clientName || selectedOrder.companyName || "",
         size: selectedReserveSize,
-        quantity: Number(reserveQty),
-        notes: reserveNotes,
+        quantity: qty,
+        notes: reserveNotes.trim(),
+        loggedBy: `${currentUser?.name || "Elena Rostova"} (${currentUser?.role || "Stock Room Manager"})`,
       });
 
       if (res.data?.success) {
-        showToast(`Reserved ${reserveQty} pcs for Order #${ordId} successfully!`, "success");
+        if (res.data.data?._id) {
+          setStocks((prev) =>
+            prev.map((s) => (s._id === res.data.data._id ? res.data.data : s))
+          );
+        }
+        showToast(`Reserved ${qty} pcs for Order #${ordId} successfully!`, "success");
         setShowReserveModal(false);
         setReserveNotes("");
+        setReserveError("");
         setReserveQty(1);
-        fetchOrderReservations(ordId);
-        fetchWarehouseStocks();
+        await Promise.all([fetchOrderReservations(ordId), fetchWarehouseStocks()]);
+      } else {
+        const msg = res.data?.message || "Failed to create reservation.";
+        setReserveError(msg);
+        showToast(msg, "error");
       }
     } catch (err) {
       console.error("Error creating reservation:", err);
-      showToast(err.response?.data?.message || "Failed to create reservation.", "error");
+      const msg = err.response?.data?.message || "Failed to create reservation.";
+      setReserveError(msg);
+      showToast(msg, "error");
     } finally {
       setIsSubmittingReserve(false);
     }
@@ -1206,32 +1248,43 @@ export default function Approvals({ defaultTab = "all" }) {
     setReleaseModal({
       isOpen: true,
       stockId: reservation.stockId,
-      reservationId: reservation.reservationId,
+      reservationId: reservation.reservationId || reservation._id,
       product: reservation.product,
       colour: reservation.colour,
       size: reservation.size,
       quantity: reservation.quantity,
-      orderId: reservation.orderId,
+      orderId: reservation.orderId || selectedOrder?.orderId || selectedOrder?.taskId || "",
       notes: "",
+      error: "",
       isSubmitting: false,
     });
   };
 
   const handleConfirmReleaseReservation = async (e) => {
     e.preventDefault();
+    if (releaseModal.isSubmitting) return;
     if (!releaseModal.notes || !releaseModal.notes.trim()) {
-      showToast("Release notes / reason is mandatory (*).", "error");
+      const msg = "Release notes / reason is mandatory (*).";
+      setReleaseModal((prev) => ({ ...prev, error: msg }));
+      showToast(msg, "error");
       return;
     }
 
     try {
-      setReleaseModal((prev) => ({ ...prev, isSubmitting: true }));
-      const res = await api.post(
-        `/api/stock-room/${releaseModal.stockId}/reservations/${releaseModal.reservationId}/release`,
-        { notes: releaseModal.notes.trim() }
-      );
+      setReleaseModal((prev) => ({ ...prev, error: "", isSubmitting: true }));
+      const res = await api.post("/api/stock-room/release-reservation", {
+        stockId: releaseModal.stockId,
+        reservationId: releaseModal.reservationId,
+        notes: releaseModal.notes.trim(),
+        loggedBy: `${currentUser?.name || "Elena Rostova"} (${currentUser?.role || "Stock Room Manager"})`,
+      });
 
       if (res.data?.success) {
+        if (res.data.data?._id) {
+          setStocks((prev) =>
+            prev.map((s) => (s._id === res.data.data._id ? res.data.data : s))
+          );
+        }
         showToast(`Released ${releaseModal.quantity} pcs back to warehouse stock.`, "success");
         setReleaseModal({
           isOpen: false,
@@ -1243,16 +1296,21 @@ export default function Approvals({ defaultTab = "all" }) {
           quantity: 0,
           orderId: "",
           notes: "",
+          error: "",
           isSubmitting: false,
         });
-        const ordId = selectedOrder.orderId || selectedOrder.taskId;
-        fetchOrderReservations(ordId);
-        fetchWarehouseStocks();
+        const ordId = selectedOrder?.orderId || selectedOrder?.taskId || selectedOrder?._id;
+        await Promise.all([fetchOrderReservations(ordId), fetchWarehouseStocks()]);
+      } else {
+        const msg = res.data?.message || "Failed to release reservation.";
+        setReleaseModal((prev) => ({ ...prev, error: msg, isSubmitting: false }));
+        showToast(msg, "error");
       }
     } catch (err) {
       console.error("Error releasing reservation:", err);
-      showToast(err.response?.data?.message || "Failed to release reservation.", "error");
-      setReleaseModal((prev) => ({ ...prev, isSubmitting: false }));
+      const msg = err.response?.data?.message || "Failed to release reservation.";
+      setReleaseModal((prev) => ({ ...prev, error: msg, isSubmitting: false }));
+      showToast(msg, "error");
     }
   };
 
@@ -1995,7 +2053,20 @@ export default function Approvals({ defaultTab = "all" }) {
 
   useEffect(() => {
     fetchOrders();
+    fetchWarehouseStocks();
   }, []);
+
+  // Keep order-specific reservations synced whenever the selected order changes
+  useEffect(() => {
+    const ordId = selectedOrder?.orderId || selectedOrder?.taskId || selectedOrder?._id || "";
+    setOrderReservations([]);
+    if (ordId) {
+      fetchOrderReservations(ordId);
+      fetchWarehouseStocks();
+    } else {
+      latestReservationOrderRef.current = "";
+    }
+  }, [selectedOrder?._id, selectedOrder?.orderId, selectedOrder?.taskId]);
 
   // Fetch single order when selectedIdFromUrl changes
   useEffect(() => {
@@ -2022,6 +2093,7 @@ export default function Approvals({ defaultTab = "all" }) {
     } else if (currentTaskTab === "verification" || currentTaskTab === "ready-to-pick" || currentTaskTab === "staging-room" || isStockProfile || isCoordinator) {
       setRoleView("stock");
     }
+    setOrderReservations([]);
     setSelectedOrder(order);
     setManagerComment("");
     const nextParams = new URLSearchParams(searchParams);
@@ -2042,6 +2114,8 @@ export default function Approvals({ defaultTab = "all" }) {
       navigate(fromParam);
       return;
     }
+    latestReservationOrderRef.current = "";
+    setOrderReservations([]);
     setSelectedOrder(null);
     setManagerComment("");
     const nextParams = new URLSearchParams(searchParams);
@@ -4259,10 +4333,13 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                 <td style={{ padding: "9px 8px", fontSize: "13.5px", color: isYetToBeCompleted ? "#334155" : "#94a3b8" }}>{it.fabric || "-"}</td>
                                 <td style={{ padding: "9px 8px", fontSize: "13.5px", verticalAlign: "middle" }}>
                                   {(() => {
+                                    const currentOrdId = String(selectedOrder?.orderId || selectedOrder?.taskId || selectedOrder?._id || "").trim().toLowerCase();
                                     const itProd = (it.item || it.enterItem || it.itemType || "").toLowerCase();
                                     const itCol = (it.color || "").toLowerCase();
                                     const itSz = (it.size || "M").toUpperCase();
                                     const matched = (orderReservations || []).filter((r) => {
+                                      const rOrd = String(r.orderId || "").trim().toLowerCase();
+                                      if (currentOrdId && rOrd && rOrd !== currentOrdId) return false;
                                       const rProd = (r.product || "").toLowerCase();
                                       const rCol = (r.colour || "").toLowerCase();
                                       const rSz = (r.size || "").toUpperCase();
@@ -5072,7 +5149,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                   borderRadius: "4px",
                                   whiteSpace: "nowrap"
                                 }}>
-                                  🚨 Day ${days} (Overdue ≥5d)
+                                  🚨 Day {days} (Overdue ≥5d)
                                 </span>
                               ) : (
                                 <span style={{
@@ -7055,10 +7132,10 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                             {activeReserveProductGroup.label}
                           </span>
                           <span className="reserve-dropdown-value-meta">
-                            <span className={activeReserveProductGroup.totalFree > 0 ? "reserve-free-text" : "reserve-out-text"}>
-                              {activeReserveProductGroup.totalFree} free
+                            <span className={activeReserveProductGroup.sizeFree > 0 ? "reserve-free-text" : "reserve-out-text"}>
+                              {activeReserveProductGroup.sizeFree} free in {selectedReserveSize}
                             </span>
-                            <span>• {activeReserveProductGroup.items.length} {activeReserveProductGroup.items.length === 1 ? "option" : "options"}</span>
+                            <span>• {activeReserveProductGroup.totalFree} all sizes • {activeReserveProductGroup.items.length} {activeReserveProductGroup.items.length === 1 ? "option" : "options"}</span>
                           </span>
                         </span>
                       ) : (
@@ -7120,8 +7197,13 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                     </span>
                                   </span>
                                   <span className="reserve-dropdown-option-right">
-                                    <span className={grp.totalFree > 0 ? "reserve-free-text" : "reserve-out-text"}>
-                                      {grp.totalFree} free
+                                    <span className="reserve-variant-stock">
+                                      <span className={grp.sizeFree > 0 ? "reserve-free-text" : "reserve-out-text"}>
+                                        {grp.sizeFree} free in {selectedReserveSize}
+                                      </span>
+                                      <span className="reserve-total-muted">
+                                        {grp.totalFree} all sizes
+                                      </span>
                                     </span>
                                     {isSelected && <Check size={14} className="reserve-product-chip-check" />}
                                   </span>
@@ -7185,7 +7267,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                             <span className={getStockSizeAvailable(selectedReserveStock, selectedReserveSize) > 0 ? "reserve-free-text" : "reserve-out-text"}>
                               {getStockSizeAvailable(selectedReserveStock, selectedReserveSize)} free in {selectedReserveSize}
                             </span>
-                            <span>• {getStockTotalAvailable(selectedReserveStock)} total</span>
+                            <span>• {getStockTotalAvailable(selectedReserveStock)} all sizes</span>
                           </span>
                         </span>
                       ) : (
@@ -7233,14 +7315,19 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                               const isSelected = selectedReserveStockId === s._id;
                               const totalAvail = getStockTotalAvailable(s);
                               const sizeAvail = getStockSizeAvailable(s, selectedReserveSize);
+                              const physicalTotal = SIZES.reduce((acc, sz) => acc + (Number(s.sizes?.[sz]) || 0), 0);
+                              const isFullyReserved = totalAvail === 0 && physicalTotal > 0;
                               return (
                                 <button
                                   key={s._id}
                                   type="button"
                                   role="option"
                                   aria-selected={isSelected}
+                                  disabled={totalAvail === 0}
                                   onClick={() => handleSelectReserveVariant(s)}
                                   className={`reserve-dropdown-option ${isSelected ? "is-selected" : ""} ${totalAvail === 0 ? "is-empty" : ""}`}
+                                  style={totalAvail === 0 ? { opacity: 0.55, cursor: "not-allowed" } : undefined}
+                                  title={totalAvail === 0 ? (isFullyReserved ? "All stock for this variant is already reserved" : "Out of stock") : undefined}
                                 >
                                   <span className="reserve-dropdown-option-left">
                                     <span
@@ -7258,7 +7345,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                         {sizeAvail} free in {selectedReserveSize}
                                       </span>
                                       <span className="reserve-total-muted">
-                                        {totalAvail > 0 ? `${totalAvail} total` : "Out of stock"}
+                                        {totalAvail > 0 ? `${totalAvail} all sizes` : (isFullyReserved ? "Fully Reserved" : "Out of stock")}
                                       </span>
                                     </span>
                                     {isSelected && <Check size={14} className="reserve-product-chip-check" />}
@@ -7298,12 +7385,14 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                       >
                         {SIZES.map((sz) => {
                           const szAvail = selectedReserveStockId ? getAvailableStock(selectedReserveStockId, sz) : 0;
+                          const szPhys = selectedReserveStock ? Number(selectedReserveStock.sizes?.[sz] || 0) : 0;
+                          const szReserved = Math.max(0, szPhys - szAvail);
                           const isRequestedSize =
                             clickedReserveItem?.size &&
                             String(clickedReserveItem.size).toUpperCase() === sz;
                           return (
                             <option key={sz} value={sz}>
-                              {sz} ({szAvail} free){isRequestedSize ? " ★ Req" : ""}
+                              {sz} ({szAvail} free{szReserved > 0 ? `, ${szReserved} reserved` : ""}){isRequestedSize ? " ★ Req" : ""}
                             </option>
                           );
                         })}
@@ -7377,6 +7466,11 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                       After reservation: <strong>{Math.max(0, currentReserveAvail - reserveQty)} pcs</strong> remaining in size {selectedReserveSize}
                     </span>
                   )}
+                  {selectedReserveStockId && currentReserveAvail === 0 && (
+                    <span className="reserve-after-hint" style={{ color: "#dc2626", fontWeight: 600 }}>
+                      All units of {selectedReserveStock?.product} ({selectedReserveStock?.colour}, Size {selectedReserveSize}) are already reserved or out of stock.
+                    </span>
+                  )}
                 </div>
 
                 <div className="task-modal-field" style={{ margin: 0 }}>
@@ -7391,6 +7485,27 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                     Reserved stock will be held for up to 5 days before triggering overdue stock alerts.
                   </span>
                 </div>
+
+                {reserveError && (
+                  <div
+                    role="alert"
+                    style={{
+                      background: "#fef2f2",
+                      border: "1px solid #fecaca",
+                      color: "#b91c1c",
+                      borderRadius: "8px",
+                      padding: "8px 12px",
+                      fontSize: "12.5px",
+                      fontWeight: 500,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                    }}
+                  >
+                    <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                    <span>{reserveError}</span>
+                  </div>
+                )}
               </div>
 
               <div className="task-modal-footer">
@@ -7514,6 +7629,27 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                     * An audit release note is mandatory before releasing stock back to warehouse inventory.
                   </span>
                 </div>
+
+                {releaseModal.error && (
+                  <div
+                    role="alert"
+                    style={{
+                      background: "#fef2f2",
+                      border: "1px solid #fecaca",
+                      color: "#b91c1c",
+                      borderRadius: "8px",
+                      padding: "8px 12px",
+                      fontSize: "12.5px",
+                      fontWeight: 500,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                    }}
+                  >
+                    <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                    <span>{releaseModal.error}</span>
+                  </div>
+                )}
               </div>
 
               <div className="task-modal-footer">

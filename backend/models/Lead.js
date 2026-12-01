@@ -221,6 +221,10 @@ const leadSchema = new mongoose.Schema(
       default: "",
     },
     items: [itemSchema],
+    isDraft: {
+      type: Boolean,
+      default: false,
+    },
     approvalStatus: {
       type: String,
       default: "Pending", // "Pending", "Approved", "Referred Back"

@@ -37,6 +37,19 @@ const stockReservationSchema = new mongoose.Schema({
     enum: ["Active", "Fulfilled", "Released"],
     default: "Active",
   },
+  releaseNotes: {
+    type: String,
+    default: "",
+    trim: true,
+  },
+  releasedBy: {
+    type: String,
+    default: "",
+    trim: true,
+  },
+  releasedAt: {
+    type: Date,
+  },
   createdAt: {
     type: Date,
     default: Date.now,

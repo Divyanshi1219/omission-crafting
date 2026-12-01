@@ -789,6 +789,10 @@ router.post("/", async (req, res) => {
           leadData.productionApproval = { status: "Not Applicable", note: "", author: "" };
           leadData.orderStage = "";
           leadData.subStage = "leads";
+          leadData.isDraft =
+            req.body.isDraft !== undefined
+              ? Boolean(req.body.isDraft)
+              : req.body.action === "save";
         } else if (isConvertedToOrder) {
           if (isDraftSave) {
             leadData.approvalStatus = "Draft";
@@ -873,21 +877,23 @@ router.post("/", async (req, res) => {
         runValidators: true,
       });
 
-      try {
-        const Task = require("../models/Task");
-        const orderIdStr = updated.orderId || updated._id.toString().slice(-6).toUpperCase();
-        const taskIdStr = `TSK-${orderIdStr}`;
-        await Task.findOneAndUpdate(
-          { $or: [{ leadId: updated._id }, { taskId: taskIdStr }] },
-          {
-            orderStage: updated.orderStage || "sample",
-            subStage: updated.subStage || "",
-            status: "In Progress",
-            ...(updated.assignedTo ? { assignedTo: updated.assignedTo } : {}),
-          }
-        );
-      } catch (e) {
-        console.warn("Could not sync Task model on lead update:", e.message);
+      if (updated && (updated.query || "").toLowerCase().trim() === "order" && !updated.isDraft) {
+        try {
+          const Task = require("../models/Task");
+          const orderIdStr = updated.orderId || updated._id.toString().slice(-6).toUpperCase();
+          const taskIdStr = `TSK-${orderIdStr}`;
+          await Task.findOneAndUpdate(
+            { $or: [{ leadId: updated._id }, { taskId: taskIdStr }] },
+            {
+              orderStage: updated.orderStage || "sample",
+              subStage: updated.subStage || "",
+              status: "In Progress",
+              ...(updated.assignedTo ? { assignedTo: updated.assignedTo } : {}),
+            }
+          );
+        } catch (e) {
+          console.warn("Could not sync Task model on lead update:", e.message);
+        }
       }
 
       return res.json({ success: true, message: "Lead updated successfully", data: updated });
@@ -943,14 +949,18 @@ router.post("/", async (req, res) => {
     let createDetails = "";
 
     if (!isOrder) {
-      createActionTitle = logAction || "Lead Created & Saved";
-      createDetails = `New Lead application (${leadData.orderId || ""}) created and saved to Leads by ${actorName} (${actorRole}, Employee: ${leadData.employeeName || actorName}).`;
+      createActionTitle = logAction || "Lead Created & Saved (Draft)";
+      createDetails = `New Lead application (${leadData.orderId || ""}) saved as draft on Leads by ${actorName} (${actorRole}, Employee: ${leadData.employeeName || actorName}).`;
       leadData.approvalStatus = "Lead";
       leadData.leadApproval = { status: "Not Applicable", note: "", author: "" };
       leadData.stockApproval = { status: "Not Applicable", note: "", author: "" };
       leadData.productionApproval = { status: "Not Applicable", note: "", author: "" };
       leadData.orderStage = "";
       leadData.subStage = "leads";
+      leadData.isDraft =
+        req.body.isDraft !== undefined
+          ? Boolean(req.body.isDraft)
+          : req.body.action === "save";
     } else if (isDraftOrder) {
       createActionTitle = logAction || "Order Created & Saved (Draft)";
       createDetails = `New Order application (${leadData.orderId || ""}) created and saved as Draft by ${actorName} (${actorRole}, Employee: ${leadData.employeeName || actorName}). Pending submission by Sales Executive.`;

@@ -81,7 +81,7 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
   const [resvSearchQuery, setResvSearchQuery] = useState("");
   const [allReservationsList, setAllReservationsList] = useState([]);
   const [loadingAllReservations, setLoadingAllReservations] = useState(false);
-  const [resvSortBy, setResvSortBy] = useState("aging_desc");
+  const [resvSortBy, setResvSortBy] = useState("date_desc");
   const [showResvSortMenu, setShowResvSortMenu] = useState(false);
   const [showResvFilterMenu, setShowResvFilterMenu] = useState(false);
   const [showResvColumnMenu, setShowResvColumnMenu] = useState(false);
@@ -338,18 +338,25 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
   useEffect(() => {
     fetchStockData();
     fetchAllReservations();
-  }, []);
+  }, [routeType, activeBox]);
 
   useEffect(() => {
     const pFilter = searchParams.get("filter");
-    if (pFilter) {
-      setResvFilterTab(pFilter);
+    const pView = searchParams.get("view");
+    if (pView === "reservations") {
+      setActiveBox(pFilter === "overdue" ? "overdue_reserved" : "active_reserved");
+      fetchAllReservations();
+    } else if (pFilter) {
       if (pFilter === "low") {
         setSelectedStockStatus("low");
+        setActiveBox("low_stock");
+      } else if (pFilter === "overdue") {
+        setActiveBox("overdue_reserved");
+      } else if (pFilter === "available") {
+        setActiveBox("available");
+      } else if (pFilter === "reserved" || pFilter === "active") {
+        setActiveBox("active_reserved");
       }
-    }
-    if (searchParams.get("view") === "reservations") {
-      fetchAllReservations();
     }
   }, [searchParams]);
 
@@ -505,6 +512,10 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
     sortBy,
   ]);
 
+  const activeReservationsList = useMemo(() => {
+    return (allReservationsList || []).filter((r) => r.status === "Active");
+  }, [allReservationsList]);
+
   // Unique products for reservations filter
   const resvUniqueProducts = useMemo(() => {
     return Array.from(new Set(allReservationsList.map((r) => r.product).filter(Boolean))).sort();
@@ -549,11 +560,32 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
       );
     }
 
+    const parseOrdNum = (ord) => {
+      const m = String(ord || "").trim().toUpperCase().match(/^ORD-?(\d+)$/);
+      return m ? parseInt(m[1], 10) : null;
+    };
+
     // Sort
     if (resvSortBy === "aging_desc") {
       list.sort((a, b) => (b.daysReserved || 0) - (a.daysReserved || 0));
     } else if (resvSortBy === "date_desc") {
-      list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      list.sort((a, b) => {
+        const diff = new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+        if (diff !== 0) return diff;
+        const na = parseOrdNum(a.orderId);
+        const nb = parseOrdNum(b.orderId);
+        if (na !== null && nb !== null && nb !== na) return nb - na;
+        return String(b.orderId || "").localeCompare(String(a.orderId || ""));
+      });
+    } else if (resvSortBy === "order_desc") {
+      list.sort((a, b) => {
+        const na = parseOrdNum(a.orderId);
+        const nb = parseOrdNum(b.orderId);
+        if (na !== null && nb !== null && nb !== na) return nb - na;
+        if (na !== null) return -1;
+        if (nb !== null) return 1;
+        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+      });
     } else if (resvSortBy === "date_asc") {
       list.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
     } else if (resvSortBy === "qty_desc") {
@@ -998,10 +1030,56 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
                 <span className="order-tile-count" style={{ color: '#7c3aed' }}>
                   {displayMetrics.activeReserved.toLocaleString()}
                 </span>
-                <span className="order-tile-badge partial">Orders</span>
+                <span className="order-tile-badge partial">
+                  {activeReservationsList.length} {activeReservationsList.length === 1 ? "item" : "items"}
+                </span>
               </div>
+              {activeReservationsList.length > 0 && (
+                <div
+                  style={{
+                    maxHeight: "68px",
+                    overflowY: "auto",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "3px",
+                    paddingRight: "2px",
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {activeReservationsList.map((r, rIdx) => (
+                    <div
+                      key={r._id || rIdx}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate("/stock-room/view/active-reserved");
+                      }}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "6px",
+                        fontSize: "11px",
+                        color: "#334155",
+                        background: "#f5f3ff",
+                        border: "1px solid #ede9fe",
+                        borderRadius: "5px",
+                        padding: "2px 6px",
+                        cursor: "pointer",
+                      }}
+                      title={`${r.orderId}: ${r.quantity} pcs ${r.product} (${r.colour}, ${r.size})`}
+                    >
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        <strong style={{ color: "#6d28d9" }}>{r.orderId}</strong> • {r.product} ({r.colour}, {r.size})
+                      </span>
+                      <span style={{ fontWeight: 700, color: "#5b21b6", flexShrink: 0 }}>
+                        {r.quantity}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="order-tile-sub">
-                <span>For orders</span>
+                <span>{activeReservationsList.length > 0 ? "Reserved for orders" : "No active reservations"}</span>
                 <span className="tile-action-hint">View table <ArrowRight size={13} /></span>
               </div>
             </div>
@@ -1130,6 +1208,13 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
                     >
                       <span>Quantity (High to Low)</span>
                       {resvSortBy === "qty_desc" && <Check size={14} />}
+                    </button>
+                    <button
+                      className={`popover-item ${resvSortBy === "order_desc" ? "selected" : ""}`}
+                      onClick={() => { setResvSortBy("order_desc"); setShowResvSortMenu(false); }}
+                    >
+                      <span>Order ID (Descending)</span>
+                      {resvSortBy === "order_desc" && <Check size={14} />}
                     </button>
                     <button
                       className={`popover-item ${resvSortBy === "order_asc" ? "selected" : ""}`}

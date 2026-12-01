@@ -3,8 +3,6 @@ import { useNavigate } from "react-router-dom";
 import {
   Sun,
   Moon,
-  Settings,
-  Bell,
   ChevronDown,
   LogOut,
   LogIn,
@@ -134,17 +132,6 @@ function Navbar({ darkMode, setDarkMode }) {
           onClick={() => setDarkMode(!darkMode)}
         >
           {darkMode ? <Sun size={20} /> : <Moon size={20} />}
-        </button>
-
-        {/* Settings */}
-        <button className="navbar-icon" title="Settings">
-          <Settings size={20} />
-        </button>
-
-        {/* Notifications */}
-        <button className="navbar-icon notification-button" title="Notifications">
-          <Bell size={20} />
-          <span className="notification-dot"></span>
         </button>
 
         {/* User Profile & Dropdown */}

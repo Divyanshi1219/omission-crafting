@@ -705,6 +705,7 @@ function OrderManagement() {
     : rawSection;
 
   const formRef = useRef(null);
+  const orderInfoRef = useRef(null);
   const fileInputRef = useRef(null);
   const logoDesignInputRef = useRef(null);
   const digitalDesignInputRef = useRef(null);
@@ -1194,11 +1195,15 @@ function OrderManagement() {
       return;
     }
 
-    const isLeadQuery = (query || '').toLowerCase().trim() === 'lead';
+    const rawLeadQuery = (query || '').toLowerCase().trim() === 'lead';
+    const wasLeadBefore = (orderApprovalData?.query || 'lead').toLowerCase().trim() !== 'order';
     const isExplicitSave = explicitAction === 'save';
+    const isExplicitUpdate = explicitAction === 'update';
     const isExplicitSubmit = explicitAction === 'submit';
+    const isSavingDraftOnLead = rawLeadQuery || (wasLeadBefore && !isSubmitted && (isExplicitSave || isExplicitUpdate));
+    const isLeadQuery = isSavingDraftOnLead;
 
-    if (!isLeadQuery && !isExplicitSave) {
+    if (!isLeadQuery && !isExplicitSave && !isExplicitUpdate) {
       if (
         !(formData.companyName || '').trim() ||
         !(formData.clientName || '').trim() ||
@@ -1254,7 +1259,6 @@ function OrderManagement() {
       isFormSavingRef.current = true;
       setIsFormSaving(true);
       const currentEmpName = formData.employeeName || (editId && orderApprovalData?.employeeName ? orderApprovalData.employeeName : (currentUser?.name || 'Sales Executive'));
-      const wasLeadBefore = (orderApprovalData?.query || 'lead').toLowerCase().trim() !== 'order';
       const prevStage = (orderApprovalData?.orderStage || 'sample').toLowerCase();
       const prevSub = (orderApprovalData?.subStage || 'order').toLowerCase().replace(/\s+/g, '-');
       const targetOrderStage = isLeadQuery ? '' : (orderStage || 'sample').toLowerCase();
@@ -1262,25 +1266,26 @@ function OrderManagement() {
       const stageChangedByCEO = isCEO && !isLeadQuery && (targetOrderStage !== prevStage || targetSubStage !== prevSub);
 
       const isDraftBefore = !isLeadQuery && (orderApprovalData?.approvalStatus === 'Draft' || orderApprovalData?.leadApproval?.status === 'Draft' || orderApprovalData?.isDraft);
-      const isSubmittingDraftOrLead = isExplicitSubmit || (!isExplicitSave && ((wasLeadBefore && !isLeadQuery) || isDraftBefore));
-      const isDraftSaving = !isLeadQuery && (isExplicitSave || (!isSubmittingDraftOrLead && isDraftBefore));
+      const isSubmittingDraftOrLead = !isLeadQuery && (isExplicitSubmit || (!isExplicitSave && !isExplicitUpdate && ((wasLeadBefore && !isLeadQuery) || isDraftBefore)));
+      const isDraftSaving = !isLeadQuery && (isExplicitSave || (isExplicitUpdate && isDraftBefore) || (!isSubmittingDraftOrLead && !isExplicitUpdate && isDraftBefore));
 
       const payload = {
         _id: editId,
-        employeeName: currentEmpName,
         createdBy: currentUser?.id || 'sales',
         performedBy: currentUser?.name || (isCEO ? 'Adam' : currentEmpName),
         performedByRole: isCEO ? 'CEO' : (currentUser?.role || 'Sales Executive'),
         performedById: currentUser?.id || (isCEO ? 'admin' : 'sales'),
         logAction: stageChangedByCEO
           ? `Stage override to ${targetOrderStage.toUpperCase()} → ${targetSubStage} by CEO`
-          : (isSubmittingDraftOrLead
-            ? (wasLeadBefore ? 'Lead Converted to Order & Submitted' : 'Order Submitted for Clearance')
-            : (isDraftSaving
-              ? (wasLeadBefore ? 'Lead Converted to Order & Saved (Draft)' : 'Order Edited & Saved (Draft)')
-              : (isLeadQuery ? 'Lead Edited' : 'Order Edited'))),
+          : (isLeadQuery
+            ? 'Lead Saved (Draft)'
+            : (isSubmittingDraftOrLead
+              ? (wasLeadBefore ? 'Lead Converted to Order & Submitted' : 'Order Submitted for Clearance')
+              : (isDraftSaving
+                ? (wasLeadBefore ? 'Lead Converted to Order & Saved (Draft)' : 'Order Edited & Saved (Draft)')
+                : 'Order Edited'))),
         action: isSubmittingDraftOrLead ? 'submit' : 'save',
-        isDraft: isSubmittingDraftOrLead ? false : (isDraftSaving || isDraftBefore || false),
+        isDraft: isLeadQuery ? true : (isSubmittingDraftOrLead ? false : (isDraftSaving || isDraftBefore || false)),
         query: isLeadQuery ? 'lead' : 'order',
         queryStatus,
         orderStage: targetOrderStage,
@@ -1340,14 +1345,20 @@ function OrderManagement() {
 
       const res = await api.post('/api/leads', payload);
       alert(isLeadQuery
-        ? 'Lead updated successfully!'
+        ? 'Lead saved in draft successfully!'
         : (isSubmittingDraftOrLead
           ? ((wasLeadBefore && !isLeadQuery) ? 'Order submitted successfully!\nSent to Lead Manager for approval.' : 'Order submitted for Lead Manager approval successfully!')
           : (isDraftSaving
             ? 'Order saved as draft successfully!'
             : (stageChangedByCEO ? `Order stage moved to ${targetOrderStage.toUpperCase()} → ${targetSubStage} successfully!` : 'Order updated successfully!'))));
       if (res.data?.data) {
-        setOrderApprovalData(res.data.data);
+        const updatedRecord = res.data.data;
+        setOrderApprovalData(updatedRecord);
+        setLeadsList((prev) => prev.map((l) => (l._id === updatedRecord._id ? updatedRecord : l)));
+      }
+      if (isLeadQuery) {
+        setQuery('lead');
+        setIsSubmitted(false);
       }
       setIsEditing(false);
 
@@ -2328,29 +2339,39 @@ function OrderManagement() {
       try {
         isFormSavingRef.current = true;
         setIsFormSaving(true);
-        const isLeadQuery = (query || 'lead').toLowerCase().trim() === 'lead';
+        const wasLeadBefore = !editId || (orderApprovalData?.query || 'lead').toLowerCase().trim() !== 'order';
+        const isLeadQuery = (query || 'lead').toLowerCase().trim() === 'lead' || (wasLeadBefore && !isSubmitted);
         const currentEmpName = formData.employeeName || (editId && orderApprovalData?.employeeName ? orderApprovalData.employeeName : (currentUser?.name || 'Sales Executive'));
         const payload = {
+          ...formData,
           employeeName: currentEmpName,
           createdBy: currentUser?.id || 'sales',
           performedBy: currentUser?.name || currentEmpName,
           performedByRole: currentUser?.role || 'Sales Executive',
           performedById: currentUser?.id || 'sales',
-          logAction: editId ? (isLeadQuery ? 'Lead Edited & Saved' : 'Order Edited & Saved (Draft)') : (isLeadQuery ? 'Lead Created & Saved' : 'Order Created & Saved (Draft)'),
+          logAction: editId
+            ? (isLeadQuery ? 'Lead Edited & Saved (Draft)' : 'Order Edited & Saved (Draft)')
+            : (isLeadQuery ? 'Lead Created & Saved (Draft)' : 'Order Created & Saved (Draft)'),
           action: 'save',
-          isDraft: !isLeadQuery,
-          query: query || 'lead',
+          isDraft: true,
+          query: isLeadQuery ? 'lead' : 'order',
           queryStatus,
           orderStage: isLeadQuery ? '' : (orderStage || 'sample'),
           subStage: isLeadQuery ? 'leads' : (subStage || 'order'),
           approvalStatus: isLeadQuery ? 'Lead' : 'Draft',
           leadApproval: isLeadQuery ? { status: 'Not Applicable', note: '', author: '' } : { status: 'Draft', note: '', author: '' },
-          ...formData,
           items,
         };
         if (editId) payload._id = editId;
-        await api.post('/api/leads', payload);
-        alert(isLeadQuery ? 'Lead saved successfully!' : 'Order saved as draft successfully!');
+        const res = await api.post('/api/leads', payload);
+        if (res.data?.data) {
+          const savedRec = res.data.data;
+          setLeadsList((prev) => {
+            const exists = prev.some((l) => l._id === savedRec._id);
+            return exists ? prev.map((l) => (l._id === savedRec._id ? savedRec : l)) : [savedRec, ...prev];
+          });
+        }
+        alert(isLeadQuery ? 'Lead saved in draft successfully!' : 'Order saved as draft successfully!');
         const from = searchParams.get('from');
         if (from) {
           navigate(from);
@@ -2372,42 +2393,6 @@ function OrderManagement() {
         setIsFormSaving(false);
       }
     } else if (action === 'submit') {
-      const isLeadQuery = (query || 'lead').toLowerCase().trim() === 'lead';
-      if (isLeadQuery) {
-        try {
-          isFormSavingRef.current = true;
-          setIsFormSaving(true);
-          const currentEmpName = formData.employeeName || (editId && orderApprovalData?.employeeName ? orderApprovalData.employeeName : (currentUser?.name || 'Sales Executive'));
-          const payload = {
-            employeeName: currentEmpName,
-            createdBy: currentUser?.id || 'sales',
-            performedBy: currentUser?.name || currentEmpName,
-            performedByRole: currentUser?.role || 'Sales Executive',
-            performedById: currentUser?.id || 'sales',
-            logAction: editId ? 'Lead Edited & Submitted to Leads' : 'Lead Created & Submitted to Leads',
-            query: 'lead',
-            queryStatus,
-            orderStage: '',
-            subStage: 'leads',
-            approvalStatus: 'Lead',
-            leadApproval: { status: 'Not Applicable', note: '', author: '' },
-            ...formData,
-            items,
-          };
-          if (editId) payload._id = editId;
-          await api.post('/api/leads', payload);
-          alert('Lead saved successfully!');
-          setShowCreateForm(false);
-          navigate('/order/create-lead');
-        } catch (err) {
-          console.error('Error saving lead:', err);
-          alert('Failed to save lead: ' + (err.response?.data?.message || err.message));
-        } finally {
-          isFormSavingRef.current = false;
-          setIsFormSaving(false);
-        }
-        return;
-      }
       if (
         !(formData.companyName || '').trim() ||
         !(formData.clientName || '').trim() ||
@@ -2417,6 +2402,15 @@ function OrderManagement() {
       ) {
         alert('Please fill in all mandatory fields: Company Name, Client Name, Company Address, State, and Pincode.');
         return;
+      }
+      if ((query || '').toLowerCase().trim() !== 'order') {
+        setQuery('order');
+      }
+      if (!orderStage) {
+        setOrderStage('sample');
+      }
+      if (!subStage || subStage === 'leads' || subStage === 'new') {
+        setSubStage('order');
       }
       setIsSubmitted(true);
       if (!formData.orderId) {
@@ -2448,6 +2442,9 @@ function OrderManagement() {
           })
           .catch(() => { });
       }
+      setTimeout(() => {
+        orderInfoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
     }
   };
 
@@ -7333,7 +7330,11 @@ function OrderManagement() {
                       <button
                         type="button"
                         disabled={isFormSaving}
-                        onClick={() => handleSaveExistingOrder('save')}
+                        onClick={() => {
+                          const isLeadContext = (query || '').toLowerCase().trim() === 'lead' || ((orderApprovalData?.query || 'lead').toLowerCase().trim() !== 'order' && !isSubmitted);
+                          const isDraftOrder = orderApprovalData?.approvalStatus === 'Draft' || orderApprovalData?.leadApproval?.status === 'Draft' || orderApprovalData?.isDraft;
+                          handleSaveExistingOrder((isLeadContext || isDraftOrder) ? 'save' : 'update');
+                        }}
                         className="btn-primary"
                         style={{
                           display: 'inline-flex',
@@ -7894,8 +7895,8 @@ function OrderManagement() {
                 </div>
 
                 {/* MORE INFORMATION FORM */}
-                {(isSubmitted || editId || hasExecutionStageTabs) && (query || '').toLowerCase().trim() === 'order' && (
-                  <div className="form-section" style={{ marginTop: '24px' }}>
+                {(isSubmitted || (editId && (orderApprovalData?.query || '').toLowerCase().trim() === 'order') || hasExecutionStageTabs) && (query || '').toLowerCase().trim() === 'order' && (
+                  <div className="form-section" ref={orderInfoRef} style={{ marginTop: '24px' }}>
                     <div className="form-section-title">Order Information</div>
 
                     <div className="form-grid">
@@ -8690,7 +8691,7 @@ function OrderManagement() {
                               onClick={() => {
                                 const isLeadToOrder = (orderApprovalData?.query || 'lead').toLowerCase().trim() !== 'order' && (query || '').toLowerCase().trim() === 'order';
                                 const isDraft = orderApprovalData?.approvalStatus === 'Draft' || orderApprovalData?.leadApproval?.status === 'Draft' || orderApprovalData?.isDraft;
-                                handleSaveExistingOrder((isLeadToOrder || isDraft) ? 'submit' : 'save');
+                                handleSaveExistingOrder((isLeadToOrder || isDraft) ? 'submit' : 'update');
                               }}
                               className="btn-primary"
                               style={{ padding: '10px 32px', opacity: isFormSaving ? 0.5 : 1, cursor: isFormSaving ? 'not-allowed' : 'pointer' }}
@@ -10284,19 +10285,25 @@ function OrderManagement() {
                       {!isReadyToPickListView && visibleColumns.stageStatus && (
                         <td style={{ padding: '12px' }}>
                           {(() => {
+                            const isLeadRow = (item.query || '').toLowerCase().trim() === 'lead';
+                            const isDraftRow = item.approvalStatus === 'Draft' || item.leadApproval?.status === 'Draft' || item.isDraft === true;
                             const isReferred = item.leadApproval?.status === 'Referred Back' || item.approvalStatus === 'Referred Back';
                             const isApproved = !isReferred && stageInfo.status === 'approved';
                             const displayStatus = isReferred
                               ? 'Referred Back'
                               : isApproved
                                 ? 'Approved'
-                                : (stageInfo.status === 'pending' || currentSubStage === 'order' || currentSubStage === 'new' || currentSubStage === 'leads')
-                                  ? 'Pending'
-                                  : 'In Progress';
+                                : (isDraftRow || (isLeadRow && item.approvalStatus === 'Lead' && item.isDraft))
+                                  ? 'Draft'
+                                  : isLeadRow
+                                    ? 'Lead'
+                                    : (stageInfo.status === 'pending' || currentSubStage === 'order' || currentSubStage === 'new' || currentSubStage === 'leads')
+                                      ? 'Pending'
+                                      : 'In Progress';
                             return (
                               <span
                                 style={{
-                                  color: isReferred ? '#dc2626' : isApproved ? '#059669' : '#d97706',
+                                  color: isReferred ? '#dc2626' : isApproved ? '#059669' : displayStatus === 'Draft' ? '#4f46e5' : displayStatus === 'Lead' ? '#2563eb' : '#d97706',
                                   fontWeight: 600,
                                   fontSize: '13px',
                                 }}
@@ -10315,16 +10322,22 @@ function OrderManagement() {
                       {!isPrintingListView && !isReadyToPickListView && !isStagingRoomListView && !isCustomerApprovalListView && visibleColumns.clearanceStatus && (
                         <td style={{ padding: '12px' }}>
                           {(() => {
+                            const isLeadRow = (item.query || '').toLowerCase().trim() === 'lead';
+                            const isDraftRow = item.approvalStatus === 'Draft' || item.leadApproval?.status === 'Draft' || item.isDraft === true;
                             const status =
                               (item.leadApproval?.status === 'Approved' || item.approvalStatus === 'Approved')
                                 ? 'Approved'
                                 : (item.leadApproval?.status === 'Referred Back' || item.approvalStatus === 'Referred Back')
                                   ? 'Referred Back'
-                                  : 'Pending';
+                                  : isDraftRow
+                                    ? 'Draft'
+                                    : isLeadRow
+                                      ? 'Lead'
+                                      : 'Pending';
                             return (
                               <span
                                 style={{
-                                  color: status === 'Approved' ? '#059669' : status === 'Referred Back' ? '#dc2626' : '#d97706',
+                                  color: status === 'Approved' ? '#059669' : status === 'Referred Back' ? '#dc2626' : status === 'Draft' ? '#4f46e5' : status === 'Lead' ? '#2563eb' : '#d97706',
                                   fontWeight: 600,
                                   fontSize: '13px',
                                 }}

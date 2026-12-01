@@ -1,4 +1,5 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const router = express.Router();
 const GarmentStock = require("../models/GarmentStock");
 const Item = require("../models/Item");
@@ -684,83 +685,135 @@ router.post("/reserve", async (req, res) => {
       loggedBy,
     } = req.body;
 
-    if (!stockId || !size || !orderId) {
+    const cleanStockId = String(stockId || "").trim();
+    const cleanSize = String(size || "").trim().toUpperCase();
+    const cleanOrderId = String(orderId || "").trim();
+
+    if (!cleanStockId || !cleanSize || !cleanOrderId) {
       return res.status(400).json({
         success: false,
         message: "stockId, size, and orderId are required to reserve stock.",
       });
     }
 
-    const stock = await GarmentStock.findById(stockId);
-    if (!stock) {
-      return res.status(404).json({ success: false, message: "Garment stock not found." });
+    if (!mongoose.Types.ObjectId.isValid(cleanStockId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid stockId.",
+      });
     }
 
     const validSizes = ["XS", "S", "M", "L", "XL", "XXL"];
-    if (!validSizes.includes(size)) {
+    if (!validSizes.includes(cleanSize)) {
       return res.status(400).json({
         success: false,
-        message: `Invalid size ${size}. Valid sizes are ${validSizes.join(", ")}`,
+        message: `Invalid size ${cleanSize}. Valid sizes are ${validSizes.join(", ")}`,
       });
     }
 
-    const qtyNum = parseInt(quantity, 10);
-    if (isNaN(qtyNum) || qtyNum <= 0) {
+    const qtyNum = Number(quantity);
+    if (!Number.isInteger(qtyNum) || qtyNum <= 0) {
       return res.status(400).json({
         success: false,
-        message: "Quantity must be a positive number greater than 0.",
+        message: "Quantity must be a positive whole number greater than 0.",
       });
     }
 
-    const totalPhysical = Number(stock.sizes[size] || 0);
-    const activeReserved = (stock.reservations || [])
-      .filter((r) => r.size === size && r.status === "Active")
-      .reduce((acc, r) => acc + (r.quantity || 0), 0);
-
-    const availableToReserve = totalPhysical - activeReserved;
-
-    if (qtyNum > availableToReserve) {
-      return res.status(400).json({
-        success: false,
-        message: `Cannot reserve ${qtyNum} pcs. Only ${Math.max(0, availableToReserve)} pcs currently available to reserve for ${stock.product} (${stock.colour}, ${size}).`,
-      });
-    }
+    const actor = String(loggedBy || "Elena Rostova (Stock Room Manager)").trim() || "Elena Rostova (Stock Room Manager)";
+    const trimmedNotes = String(notes || "").trim() || `Reserved ${qtyNum} pcs for ${cleanOrderId}`;
+    const trimmedClient = String(clientName || "").trim();
+    const now = new Date();
 
     const reservation = {
-      orderId: orderId.trim(),
-      clientName: (clientName || "").trim(),
-      size,
+      orderId: cleanOrderId,
+      clientName: trimmedClient,
+      size: cleanSize,
       quantity: qtyNum,
-      notes: (notes || "").trim() || `Reserved ${qtyNum} pcs for ${orderId}`,
-      reservedBy: (loggedBy || "Elena Rostova (Stock Room Manager)").trim(),
+      notes: trimmedNotes,
+      reservedBy: actor,
       status: "Active",
-      createdAt: new Date(),
+      createdAt: now,
     };
 
-    if (!stock.reservations) stock.reservations = [];
-    stock.reservations.unshift(reservation);
-
-    stock.transactions.unshift({
-      date: new Date().toISOString().split("T")[0],
-      time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    const transaction = {
+      date: now.toISOString().split("T")[0],
+      time: now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       type: "Reserved",
-      size,
+      size: cleanSize,
       quantity: qtyNum,
       impact: -qtyNum,
-      orderId: orderId.trim(),
-      clientName: (clientName || "").trim(),
-      notes: (notes || "").trim() || `Reserved ${qtyNum} pcs for ${orderId}`,
-      loggedBy: (loggedBy || "Elena Rostova (Stock Room Manager)").trim(),
-      createdAt: new Date(),
-    });
+      orderId: cleanOrderId,
+      clientName: trimmedClient,
+      notes: trimmedNotes,
+      loggedBy: actor,
+      createdAt: now,
+    };
 
-    await stock.save();
+    // Atomic check-and-reserve so concurrent requests cannot over-reserve available stock
+    const updatedStock = await GarmentStock.findOneAndUpdate(
+      {
+        _id: cleanStockId,
+        $expr: {
+          $gte: [
+            {
+              $subtract: [
+                { $ifNull: [`$sizes.${cleanSize}`, 0] },
+                {
+                  $sum: {
+                    $map: {
+                      input: {
+                        $filter: {
+                          input: { $ifNull: ["$reservations", []] },
+                          as: "r",
+                          cond: {
+                            $and: [
+                              { $eq: ["$$r.size", cleanSize] },
+                              { $eq: ["$$r.status", "Active"] },
+                            ],
+                          },
+                        },
+                      },
+                      as: "ar",
+                      in: { $ifNull: ["$$ar.quantity", 0] },
+                    },
+                  },
+                },
+              ],
+            },
+            qtyNum,
+          ],
+        },
+      },
+      {
+        $push: {
+          reservations: { $each: [reservation], $position: 0 },
+          transactions: { $each: [transaction], $position: 0 },
+        },
+      },
+      { new: true }
+    );
+
+    if (!updatedStock) {
+      const existing = await GarmentStock.findById(cleanStockId);
+      if (!existing) {
+        return res.status(404).json({ success: false, message: "Garment stock not found." });
+      }
+      const totalPhysical = Number(existing.sizes?.[cleanSize] || 0);
+      const activeReserved = (existing.reservations || [])
+        .filter((r) => r.size === cleanSize && r.status === "Active")
+        .reduce((acc, r) => acc + (r.quantity || 0), 0);
+      const availableToReserve = totalPhysical - activeReserved;
+      return res.status(400).json({
+        success: false,
+        message: `Cannot reserve ${qtyNum} pcs. Only ${Math.max(0, availableToReserve)} pcs currently available to reserve for ${existing.product} (${existing.colour}, ${cleanSize}).`,
+      });
+    }
 
     res.json({
       success: true,
-      message: `Successfully reserved ${qtyNum} pcs of ${stock.product} (${stock.colour}, ${size}) for order ${orderId}.`,
-      data: stock,
-      reservation: stock.reservations[0],
+      message: `Successfully reserved ${qtyNum} pcs of ${updatedStock.product} (${updatedStock.colour}, ${cleanSize}) for order ${cleanOrderId}.`,
+      data: updatedStock,
+      reservation: updatedStock.reservations[0],
     });
   } catch (error) {
     console.error("Error creating reservation:", error);
@@ -772,28 +825,39 @@ router.post("/reserve", async (req, res) => {
 router.post("/release-reservation", async (req, res) => {
   try {
     const { stockId, reservationId, loggedBy, notes } = req.body;
-    if (!stockId || !reservationId) {
+    const cleanStockId = String(stockId || "").trim();
+    const cleanResId = String(reservationId || "").trim();
+
+    if (!cleanStockId || !cleanResId) {
       return res.status(400).json({
         success: false,
         message: "stockId and reservationId are required.",
       });
     }
 
-    if (!notes || !notes.trim()) {
+    if (!mongoose.Types.ObjectId.isValid(cleanStockId) || !mongoose.Types.ObjectId.isValid(cleanResId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid stockId or reservationId.",
+      });
+    }
+
+    const trimmedNotes = String(notes || "").trim();
+    if (!trimmedNotes) {
       return res.status(400).json({
         success: false,
         message: "Release notes are mandatory (*). Please enter a reason before releasing this reservation.",
       });
     }
 
-    const stock = await GarmentStock.findById(stockId);
+    const stock = await GarmentStock.findById(cleanStockId);
     if (!stock) {
       return res.status(404).json({ success: false, message: "Garment stock not found." });
     }
 
     const targetRes = (stock.reservations || []).id
-      ? stock.reservations.id(reservationId)
-      : stock.reservations.find((r) => String(r._id) === String(reservationId));
+      ? stock.reservations.id(cleanResId)
+      : stock.reservations.find((r) => String(r._id) === cleanResId);
 
     if (!targetRes) {
       return res.status(404).json({ success: false, message: "Reservation not found." });
@@ -806,29 +870,52 @@ router.post("/release-reservation", async (req, res) => {
       });
     }
 
-    targetRes.status = "Released";
-    targetRes.releaseNotes = notes.trim();
-
-    stock.transactions.unshift({
-      date: new Date().toISOString().split("T")[0],
-      time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    const actor = String(loggedBy || "Elena Rostova (Stock Room Manager)").trim() || "Elena Rostova (Stock Room Manager)";
+    const now = new Date();
+    const releaseTx = {
+      date: now.toISOString().split("T")[0],
+      time: now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       type: "Adjustment",
       size: targetRes.size,
       quantity: targetRes.quantity,
       impact: targetRes.quantity,
       orderId: targetRes.orderId,
       clientName: targetRes.clientName || "",
-      notes: `Released: ${notes.trim()} (Order: ${targetRes.orderId})`,
-      loggedBy: (loggedBy || "Elena Rostova (Stock Room Manager)").trim(),
-      createdAt: new Date(),
-    });
+      notes: `Released: ${trimmedNotes} (Order: ${targetRes.orderId})`,
+      loggedBy: actor,
+      createdAt: now,
+    };
 
-    await stock.save();
+    const updatedStock = await GarmentStock.findOneAndUpdate(
+      {
+        _id: cleanStockId,
+        reservations: { $elemMatch: { _id: cleanResId, status: "Active" } },
+      },
+      {
+        $set: {
+          "reservations.$.status": "Released",
+          "reservations.$.releaseNotes": trimmedNotes,
+          "reservations.$.releasedBy": actor,
+          "reservations.$.releasedAt": now,
+        },
+        $push: {
+          transactions: { $each: [releaseTx], $position: 0 },
+        },
+      },
+      { new: true }
+    );
+
+    if (!updatedStock) {
+      return res.status(400).json({
+        success: false,
+        message: "Reservation is no longer Active or was already released.",
+      });
+    }
 
     res.json({
       success: true,
       message: `Released reservation for ${targetRes.orderId} (${targetRes.quantity} pcs of size ${targetRes.size}).`,
-      data: stock,
+      data: updatedStock,
     });
   } catch (error) {
     console.error("Error releasing reservation:", error);
@@ -857,7 +944,9 @@ router.get("/reservations/order/:orderId", async (req, res) => {
         ) {
           activeReservations.push({
             _id: r._id,
+            reservationId: r._id,
             stockId: st._id,
+            orderId: r.orderId,
             product: st.product,
             colour: st.colour,
             cut: st.cut,
