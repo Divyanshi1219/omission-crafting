@@ -257,6 +257,7 @@ const resolveCoreProfileKey = (emp) => {
                 ...merged[coreKey],
                 name,
                 initials,
+                jobTitle: emp.jobTitle || merged[coreKey].jobTitle || merged[coreKey].role,
                 email: emp.email || merged[coreKey].email,
               };
               return;
@@ -271,6 +272,7 @@ const resolveCoreProfileKey = (emp) => {
               id,
               name,
               role: emp.jobTitle || (dept.toLowerCase().includes("sales") ? "Sales Executive" : dept),
+              jobTitle: emp.jobTitle || "",
               department: dept,
               subtitle: `${dept} • Omission Crafting`,
               email,

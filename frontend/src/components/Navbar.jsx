@@ -21,14 +21,17 @@ function Navbar({ darkMode, setDarkMode }) {
   const [profileSearch, setProfileSearch] = useState("");
   const dropdownRef = useRef(null);
 
-  // Dynamically resolve profile's assigned role display
+  // Dynamically resolve profile's display title (prefer Job Title, never show Department)
   const getProfileRoleDisplay = (prof) => {
     if (!prof) return "";
+    if (prof.jobTitle && String(prof.jobTitle).trim()) {
+      return String(prof.jobTitle).trim();
+    }
     const userRolesList = getUserRoles(prof);
     if (userRolesList && userRolesList.length > 0) {
       return userRolesList.map((r) => r.name).join(", ");
     }
-    return prof.department || prof.role || "Member";
+    return prof.role || "Member";
   };
 
   // Close dropdown when clicking outside
