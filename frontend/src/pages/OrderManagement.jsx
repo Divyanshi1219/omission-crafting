@@ -267,7 +267,7 @@ const getLeadStageInfo = (item, targetStage, targetSubStage, targetWorkflow = 'd
           return {
             matches: true,
             status: isItemApproved ? 'approved' : 'pending',
-            isCompleted: Boolean(item.isCompleted || item.approvalStatus === 'Completed' || itemSub === 'delivered' || itemSub === 'customer-support'),
+            isCompleted: Boolean(item.isCompleted || item.approvalStatus === 'Completed' || itemSub === 'delivered' || itemSub === 'customer-support' || itemSub === 'completed-orders'),
           };
         }
         return { matches: false, status: 'none', isCompleted: false };
@@ -291,16 +291,27 @@ const getLeadStageInfo = (item, targetStage, targetSubStage, targetWorkflow = 'd
   }
 
   // 1. Dedicated handling for Customer Support (/order/customer-support or /order/complete/customer-support)
+  // Customer Support only holds orders pending Customer Support approval (not completed ones).
   if (normTargetSub === 'customer-support') {
     const isAtSupport = itemStage === 'complete' && itemSub === 'customer-support';
-    if (!isAtSupport) return { matches: false, status: 'none', isCompleted: false };
-    const isApproved = Boolean(
+    const isAlreadyCompleted = Boolean(
       item.isCompleted ||
       item.approvalStatus === 'Completed' ||
-      item.completeCustomerSupportData?.clientRating ||
       item.completeCustomerSupportData?.orderFulfilled
     );
-    return { matches: true, status: isApproved ? 'approved' : 'in_progress', isCompleted: isApproved };
+    if (!isAtSupport || isAlreadyCompleted) return { matches: false, status: 'none', isCompleted: false };
+    return { matches: true, status: 'in_progress', isCompleted: false };
+  }
+
+  // Dedicated handling for Completed Orders (/order/completed-orders) — DTF orders only, newly completed from Customer Support
+  if (normTargetSub === 'completed-orders') {
+    const isNewlyCompletedDtf =
+      !isEmb &&
+      itemStage === 'complete' &&
+      itemSub === 'completed-orders' &&
+      Boolean(item.isCompleted || item.approvalStatus === 'Completed');
+    if (!isNewlyCompletedDtf) return { matches: false, status: 'none', isCompleted: false };
+    return { matches: true, status: 'approved', isCompleted: true };
   }
 
   // If viewing Leads tab
@@ -332,7 +343,7 @@ const getLeadStageInfo = (item, targetStage, targetSubStage, targetWorkflow = 'd
         return {
           matches: true,
           status: isItemApproved ? 'approved' : 'pending',
-          isCompleted: Boolean(item.isCompleted || item.approvalStatus === 'Completed' || itemSub === 'delivered' || itemSub === 'customer-support'),
+          isCompleted: Boolean(item.isCompleted || item.approvalStatus === 'Completed' || itemSub === 'delivered' || itemSub === 'customer-support' || itemSub === 'completed-orders'),
         };
       }
       return { matches: false, status: 'none', isCompleted: false };
@@ -502,6 +513,7 @@ const STAGE_ROUTE_MAP = {
   '/order/delivery-pending': 'Delivery Pending',
   '/order/delivery': 'Delivery',
   '/order/customer-support': 'Customer Support',
+  '/order/completed-orders': 'Completed Orders',
 
   // Sample child routes
   '/order/sample': 'Review',
@@ -685,7 +697,9 @@ function OrderManagement() {
 
   const isApprovalReview = Boolean(
     editId &&
-    isOrderQuery && (
+    isOrderQuery &&
+    !searchParams.get('from')?.includes('/completed-orders') &&
+    (orderApprovalData?.subStage || '').toLowerCase().trim() !== 'completed-orders' && (
       isLeadManager ||
       searchParams.get('from')?.includes('/approvals') ||
       (isLeadManagerOrAdmin && searchParams.get('from')?.includes('/approvals'))
@@ -1208,10 +1222,9 @@ function OrderManagement() {
         !(formData.companyName || '').trim() ||
         !(formData.clientName || '').trim() ||
         !(formData.companyAddress || '').trim() ||
-        !(formData.state || '').trim() ||
-        !(formData.pincode || '').trim()
+        !(formData.state || '').trim()
       ) {
-        alert('Please fill in all mandatory fields: Company Name, Client Name, Company Address, State, and Pincode.');
+        alert('Please fill in all mandatory fields: Company Name, Client Name, Company Address, and State.');
         return;
       }
 
@@ -2111,6 +2124,7 @@ function OrderManagement() {
           const sSlug = s.toLowerCase().replace(/\s+/g, '-');
           if (sSlug === currentSub) return true;
           if ((currentSub === 'order' || currentSub === 'new' || currentSub === 'leads') && s === 'Review') return true;
+          if (currentSub === 'completed-orders' && s === 'Customer Support') return true;
           return false;
         });
         if (matched) {
@@ -2158,13 +2172,68 @@ function OrderManagement() {
     );
   };
 
+  const getActiveLifecycleStages = () => {
+    const activeDef = getActiveDefinition();
+    const isEmb =
+      isOrderEmbroidery(orderApprovalData) ||
+      location.pathname.startsWith('/order/embroidery') ||
+      (searchParams.get('from') || '').startsWith('/order/embroidery');
+
+    if (
+      editId &&
+      orderApprovalData &&
+      !isEmb &&
+      (activeDef === 'sample' || activeDef === 'partial')
+    ) {
+      const currentSub = (orderApprovalData.subStage || subStage || '')
+        .toLowerCase()
+        .trim()
+        .replace(/\s+/g, '-');
+
+      const isPrePrintingParallel = [
+        'dtf-pending',
+        'dtf',
+        'dtf-pending-workspace',
+        'stock',
+        'ready-to-pick',
+        'ready-to-pickup',
+      ].includes(currentSub);
+
+      if (isPrePrintingParallel) {
+        const isProdDone =
+          orderApprovalData.productionTaskStage === 'completed' &&
+          orderApprovalData.productionApproval?.status === 'Approved' &&
+          orderApprovalData.productionHandoverComplete === true;
+
+        const isStockDone =
+          orderApprovalData.stockTaskStage === 'completed' &&
+          orderApprovalData.stockApproval?.status === 'Approved' &&
+          orderApprovalData.stockHandoverComplete === true;
+
+        if (!isProdDone && !isStockDone) {
+          return new Set(['DTF Pending', 'Stock']);
+        }
+        if (isProdDone && !isStockDone) {
+          return new Set(['Stock']);
+        }
+        if (!isProdDone && isStockDone) {
+          return new Set(['DTF Pending']);
+        }
+        return new Set(['Printing']);
+      }
+    }
+
+    return new Set(selectedStage ? [selectedStage] : []);
+  };
+
   const renderChangeManagementBar = () => {
     const stages = getCurrentStages();
+    const activeStagesSet = getActiveLifecycleStages();
     return (
       <div className="change-mgmt-wrapper">
         <div className="change-mgmt-track" role="tablist" aria-label="Order Lifecycle Stages">
           {stages.map((stage) => {
-            const isActive = selectedStage === stage;
+            const isActive = activeStagesSet.has(stage);
             return (
               <div
                 key={stage}
@@ -2280,6 +2349,8 @@ function OrderManagement() {
       navigate('/order/create-lead');
     } else if (isLeadManager) {
       navigate('/approvals');
+    } else if (subStage === 'completed-orders') {
+      navigate('/order/completed-orders');
     } else if (subStage === 'customer-support') {
       navigate('/order/customer-support');
     } else if (orderStage) {
@@ -2397,10 +2468,9 @@ function OrderManagement() {
         !(formData.companyName || '').trim() ||
         !(formData.clientName || '').trim() ||
         !(formData.companyAddress || '').trim() ||
-        !(formData.state || '').trim() ||
-        !(formData.pincode || '').trim()
+        !(formData.state || '').trim()
       ) {
-        alert('Please fill in all mandatory fields: Company Name, Client Name, Company Address, State, and Pincode.');
+        alert('Please fill in all mandatory fields: Company Name, Client Name, Company Address, and State.');
         return;
       }
       if ((query || '').toLowerCase().trim() !== 'order') {
@@ -2465,10 +2535,9 @@ function OrderManagement() {
       !(formData.companyName || '').trim() ||
       !(formData.clientName || '').trim() ||
       !(formData.companyAddress || '').trim() ||
-      !(formData.state || '').trim() ||
-      !(formData.pincode || '').trim()
+      !(formData.state || '').trim()
     ) {
-      alert('Please fill in all mandatory fields: Company Name, Client Name, Company Address, State, and Pincode.');
+      alert('Please fill in all mandatory fields: Company Name, Client Name, Company Address, and State.');
       return;
     }
 
@@ -3770,7 +3839,9 @@ function OrderManagement() {
         } else if (currentSub === 'payment-confirmation' && currentOrderStage === 'partial') {
           msg += `partial payment verified! Order advanced to Complete Stage (Stock Room task assigned — Production Room skipped).`;
         } else if (currentSub === 'customer-support' && currentOrderStage === 'complete') {
-          msg += `order successfully completed and archived!`;
+          msg += isOrderEmbroidery(lead)
+            ? `order successfully completed!`
+            : `order successfully completed and moved to Completed Orders!`;
         } else {
           msg += `advanced to ${toStage.toUpperCase()} -> ${toSubStage.replace(/-/g, ' ').toUpperCase()}!`;
         }
@@ -3778,6 +3849,8 @@ function OrderManagement() {
         if (isCoordinator && (currentOrderStage === 'sample' || currentOrderStage === 'partial' || currentOrderStage === 'complete') && currentSub === 'ready-to-pick-up') {
           const returnTarget = searchParams.get('returnTo') || searchParams.get('from') || `/order/${currentOrderStage}/ready-to-pick-up`;
           navigate(returnTarget);
+        } else if (currentSub === 'customer-support' && currentOrderStage === 'complete' && action === 'submit' && !isOrderEmbroidery(lead)) {
+          navigate('/order/completed-orders');
         } else if (toSubStage === 'customer-support') {
           navigate('/order/customer-support');
         } else {
@@ -6684,6 +6757,9 @@ function OrderManagement() {
     } else if (only === 'customer-support') {
       currentStage = 'complete';
       currentSubStage = 'customer-support';
+    } else if (only === 'completed-orders') {
+      currentStage = 'complete';
+      currentSubStage = 'completed-orders';
     } else if (only === 'create-lead') {
       currentStage = '';
       currentSubStage = 'leads';
@@ -6899,9 +6975,16 @@ function OrderManagement() {
         }
         return rows;
       })
-    : (currentWorkflow === 'dtf' && currentSubStage === 'all')
-      ? [...allStageLeads].sort(compareOrderSeriesDesc)
-      : allStageLeads;
+    : currentSubStage === 'completed-orders'
+      ? [...allStageLeads].sort((a, b) => {
+          const tA = new Date(a?.completedAt || a?.completeCustomerSupportData?.approvedAt || a?.updatedAt || 0).getTime();
+          const tB = new Date(b?.completedAt || b?.completeCustomerSupportData?.approvedAt || b?.updatedAt || 0).getTime();
+          if (tB !== tA) return tB - tA;
+          return compareOrderSeriesDesc(a, b);
+        })
+      : (currentWorkflow === 'dtf' && currentSubStage === 'all')
+        ? [...allStageLeads].sort(compareOrderSeriesDesc)
+        : allStageLeads;
 
   useEffect(() => {
     if (editId && location.pathname !== '/order/create-lead') {
@@ -6911,11 +6994,316 @@ function OrderManagement() {
 
   const isFormActive = Boolean(editId || showCreateForm || searchParams.get('mode') === 'new');
 
+  const renderCompletedOrderFullSummary = () => {
+    const d = orderApprovalData;
+    if (!d) return null;
+
+    const logs = Array.isArray(d.activityLogs) ? d.activityLogs : [];
+    const formatDt = (val) => {
+      if (!val) return '—';
+      const dt = new Date(val);
+      if (isNaN(dt.getTime())) return String(val);
+      return dt.toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    };
+    const formatRs = (val) => {
+      if (val === undefined || val === null || val === '') return '—';
+      const num = Number(val);
+      if (isNaN(num)) return String(val);
+      return `₹${num.toLocaleString('en-IN')}`;
+    };
+    const findLog = (pattern) =>
+      logs.find((l) => pattern.test(`${l?.action || ''} ${l?.stage || ''} ${l?.details || ''}`));
+
+    // Extract initial Advance & Pending from order creation / conversion log if later overwritten
+    const initLog = logs.find((l) =>
+      /order created|lead converted to order|order submitted/i.test(`${l?.action || ''} ${l?.details || ''}`)
+    );
+    const extractChangeValue = (logEntry, labelRegex) => {
+      if (!logEntry || !Array.isArray(logEntry.changes)) return null;
+      const line = logEntry.changes.find((c) => labelRegex.test(c));
+      if (!line) return null;
+      const idx = line.indexOf(':');
+      return idx >= 0 ? line.slice(idx + 1).trim() : null;
+    };
+
+    const custData = d.customerApprovalData || {};
+    const partialPayData = d.partialPaymentConfirmationData || {};
+    const delivPendingData = d.completeDeliveryPendingData || {};
+    const deliveredData = d.completeDeliveredData || {};
+    const supportData = d.completeCustomerSupportData || {};
+
+    const initialAdvStr = extractChangeValue(initLog, /^Advance Amount/i) || (custData.paymentStatus ? null : formatRs(d.advanceAmount));
+    const initialPendStr = extractChangeValue(initLog, /^Pending Amount/i) || (custData.paymentStatus ? null : formatRs(d.pendingAmount));
+    const initialOrderTime = initLog?.timestamp || d.createdAt || d.createdOn;
+
+    const custLog = findLog(/customer approval|sample.*partial|sample.*complete/i);
+    const custApprovedAt = custData.approvedAt || custLog?.timestamp;
+    const custApprovedBy = custData.approvedBy || custLog?.performedBy || '—';
+
+    const partialPayLog = findLog(/payment confirmation|partial.*complete/i);
+    const fullPaidAt =
+      custData.paymentStatus === 'fully_received'
+        ? (custData.approvedAt || custLog?.timestamp)
+        : (partialPayData.paidAt || partialPayLog?.timestamp);
+    const fullPaidAmount =
+      custData.paymentStatus === 'fully_received'
+        ? custData.amountReceived
+        : (partialPayData.remainingAmountReceived ?? partialPayData.amountReceived);
+
+    const deliveredLog = findLog(/moved from delivered to.*customer support|delivered/i);
+    const completeStageCompletedAt = deliveredData.submittedAt || deliveredLog?.timestamp;
+
+    const supportLog = findLog(/order completed & fulfilled|customer support/i);
+    const supportApprovedAt = d.completedAt || supportData.approvedAt || supportLog?.timestamp;
+    const supportApprovedBy = supportData.approvedBy || supportLog?.performedBy || '—';
+
+    const currentPending = Number(d.pendingAmount || 0);
+
+    const cardStyle = {
+      background: '#ffffff',
+      border: '1px solid #e2e8f0',
+      borderRadius: '12px',
+      padding: '16px 18px',
+      boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+    };
+    const rowLabelStyle = { fontSize: '12px', color: '#64748b', fontWeight: 500 };
+    const rowValueStyle = { fontSize: '13px', color: '#0f172a', fontWeight: 600, textAlign: 'right' };
+    const kvRow = (label, value, highlightColor) => (
+      <div
+        key={label}
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          gap: '12px',
+          padding: '6px 0',
+          borderBottom: '1px dashed #f1f5f9',
+        }}
+      >
+        <span style={rowLabelStyle}>{label}</span>
+        <span style={{ ...rowValueStyle, ...(highlightColor ? { color: highlightColor } : {}) }}>{value || '—'}</span>
+      </div>
+    );
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '22px' }}>
+        {/* Completion Header Banner */}
+        <div
+          style={{
+            background: 'linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%)',
+            border: '1px solid #bbf7d0',
+            borderRadius: '12px',
+            padding: '16px 20px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '12px',
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '18px', fontWeight: 700, color: '#0f172a' }}>
+                Order {d.orderId || ''} — Completed Summary
+              </span>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '3px 10px',
+                  borderRadius: '999px',
+                  background: '#16a34a',
+                  color: '#ffffff',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                }}
+              >
+                <CheckCircle2 size={13} /> Completed &amp; Customer Support Approved
+              </span>
+            </div>
+            <div style={{ fontSize: '13px', color: '#475569', marginTop: '4px' }}>
+              {d.companyName || '—'} • Client: <strong>{d.clientName || '—'}</strong> • Sales Exec: <strong>{d.employeeName || '—'}</strong>
+              {d.backupEmployee ? ` (Backup: ${d.backupEmployee})` : ''}
+            </div>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <div style={{ fontSize: '11.5px', color: '#64748b', fontWeight: 600 }}>Final Completion Date</div>
+            <div style={{ fontSize: '13.5px', color: '#15803d', fontWeight: 700 }}>{formatDt(supportApprovedAt)}</div>
+          </div>
+        </div>
+
+        {/* Payment & Pending Payment History */}
+        <div style={cardStyle}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '12px',
+              paddingBottom: '10px',
+              borderBottom: '1px solid #e2e8f0',
+              flexWrap: 'wrap',
+              gap: '8px',
+            }}
+          >
+            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
+              Payment &amp; Pending Payment Breakdown
+            </div>
+            <span
+              style={{
+                padding: '4px 10px',
+                borderRadius: '999px',
+                fontSize: '12px',
+                fontWeight: 700,
+                background: currentPending <= 0 ? '#dcfce7' : '#fef3c7',
+                color: currentPending <= 0 ? '#166534' : '#92400e',
+                border: `1px solid ${currentPending <= 0 ? '#bbf7d0' : '#fde68a'}`,
+              }}
+            >
+              Current Pending Payment: {currentPending <= 0 ? '₹0 (Fully Settled)' : formatRs(currentPending)}
+            </span>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+              gap: '14px',
+            }}
+          >
+            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px' }}>
+              <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#1e293b', marginBottom: '6px' }}>
+                1. Order Value &amp; Initial Advance
+              </div>
+              {kvRow('Total Amount', formatRs(d.totalAmount))}
+              {kvRow('GST', d.gst ? `${d.gst}%` : '0%')}
+              {kvRow('Net Amount', formatRs(d.netAmount || d.totalAmount))}
+              {kvRow('Initial Advance (Order Form)', initialAdvStr || '—')}
+              {kvRow('Initial Pending (Order Form)', initialPendStr || '—')}
+              {kvRow('Order Created On', formatDt(initialOrderTime))}
+            </div>
+
+            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px' }}>
+              <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#1e293b', marginBottom: '6px' }}>
+                2. Advance / Partial Payment (Sample Approval)
+              </div>
+              {custData.paymentStatus === 'partial_received' ? (
+                <>
+                  {kvRow('Partial Payment Received', formatRs(custData.amountReceived), '#15803d')}
+                  {kvRow('Pending After Partial', formatRs(custData.balanceRemaining), '#b45309')}
+                  {kvRow('Payment Mode', custData.paymentMode)}
+                  {kvRow('Reference ID', custData.paymentReferenceId)}
+                  {kvRow('Partial Batch Qty', custData.partialQuantity ? `${custData.partialQuantity} pcs` : '—')}
+                  {kvRow('Paid On', formatDt(custApprovedAt))}
+                </>
+              ) : custData.paymentStatus === 'fully_received' ? (
+                <div style={{ fontSize: '12.5px', color: '#475569', paddingTop: '6px' }}>
+                  Customer skipped Partial stage by paying the <strong>Full Payment</strong> directly at Sample Customer Approval.
+                </div>
+              ) : (
+                <div style={{ fontSize: '12.5px', color: '#64748b', paddingTop: '6px' }}>No partial payment record.</div>
+              )}
+            </div>
+
+            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px' }}>
+              <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#1e293b', marginBottom: '6px' }}>
+                3. Full Payment Confirmation
+              </div>
+              {kvRow('Full / Remaining Amount Paid', formatRs(fullPaidAmount), '#15803d')}
+              {kvRow(
+                'Payment Stage',
+                custData.paymentStatus === 'fully_received'
+                  ? 'Sample → Customer Approval'
+                  : partialPayData.paymentVerified
+                  ? 'Partial → Payment Confirmation'
+                  : '—'
+              )}
+              {kvRow('Payment Mode', custData.paymentStatus === 'fully_received' ? custData.paymentMode : partialPayData.paymentMode)}
+              {kvRow(
+                custData.paymentStatus === 'fully_received' ? 'Reference ID' : 'Invoice No.',
+                custData.paymentStatus === 'fully_received' ? custData.paymentReferenceId : partialPayData.invoiceNumber
+              )}
+              {kvRow('Full Payment Received On', formatDt(fullPaidAt), '#15803d')}
+              {kvRow('Current Pending Balance', formatRs(currentPending), currentPending <= 0 ? '#15803d' : '#b45309')}
+            </div>
+          </div>
+        </div>
+
+        {/* 3 Milestone Cards: Customer Approval, Complete Stage, Customer Support */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+            gap: '14px',
+          }}
+        >
+          <div style={cardStyle}>
+            <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '8px', paddingBottom: '8px', borderBottom: '1px solid #e2e8f0' }}>
+              Customer Approval (Sample Stage)
+            </div>
+            {kvRow(
+              'Approval Status',
+              custData.customerApproved === 'yes' || custData.customerApproved === true ? 'Approved by Customer' : '—',
+              '#15803d'
+            )}
+            {kvRow('Approved On', formatDt(custApprovedAt))}
+            {kvRow('Recorded By', custApprovedBy)}
+            {kvRow(
+              'Payment Option',
+              custData.paymentStatus === 'fully_received'
+                ? 'Full Payment'
+                : custData.paymentStatus === 'partial_received'
+                ? 'Partial Payment'
+                : '—'
+            )}
+            {custData.note && kvRow('Notes', custData.note)}
+          </div>
+
+          <div style={cardStyle}>
+            <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '8px', paddingBottom: '8px', borderBottom: '1px solid #e2e8f0' }}>
+              Complete Stage Delivery &amp; Completion
+            </div>
+            {kvRow('Complete Stage ID', d.completeId || '—')}
+            {kvRow('Courier & Tracking', delivPendingData.courierName ? `${delivPendingData.courierName} (${delivPendingData.trackingNumber || '—'})` : delivPendingData.trackingNumber)}
+            {kvRow('Delivered Date', deliveredData.deliveredDate)}
+            {kvRow('Received By', deliveredData.receivedBy)}
+            {kvRow('POD Number', deliveredData.podNumber)}
+            {kvRow('Completed From Complete Stage On', formatDt(completeStageCompletedAt), '#15803d')}
+          </div>
+
+          <div style={cardStyle}>
+            <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '8px', paddingBottom: '8px', borderBottom: '1px solid #e2e8f0' }}>
+              Customer Support Approval
+            </div>
+            {kvRow('Support Status', supportData.orderFulfilled || d.isCompleted ? 'Approved & Fulfilled' : '—', '#15803d')}
+            {kvRow('Client Rating', supportData.clientRating ? `${supportData.clientRating} / 5` : '—')}
+            {kvRow('Resolution Status', supportData.supportResolutionStatus)}
+            {kvRow('Approved By', supportApprovedBy)}
+            {kvRow('Approved On', formatDt(supportApprovedAt), '#15803d')}
+            {supportData.feedbackNotes && kvRow('Feedback', supportData.feedbackNotes)}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   if (location.pathname === '/order/create-lead' && isFormActive) {
     const fromUrl = searchParams.get('from') || '';
+    const isCompletedOrderDetail = Boolean(
+      editId &&
+      (fromUrl.includes('/completed-orders') ||
+        (orderApprovalData?.subStage || '').toLowerCase().trim() === 'completed-orders')
+    );
     const isFromAllTab = fromUrl === '/order/all' || fromUrl.includes('/order/all') || fromUrl.endsWith('/all');
     let fromSub = '';
-    if (fromUrl && !isFromAllTab) {
+    if (fromUrl && !isFromAllTab && !isCompletedOrderDetail) {
       const match = fromUrl.match(/\/order\/(sample|partial|complete)\/([a-z0-9-]+)/);
       if (match && match[2]) {
         fromSub = match[2];
@@ -6923,8 +7311,8 @@ function OrderManagement() {
     }
     const resolvedOrderStage = (searchParams.get('stage') || (fromUrl.match(/\/order\/(sample|partial|complete)/)?.[1]) || currentStage || orderApprovalData?.orderStage || 'sample').toLowerCase();
     const currentSub = (orderApprovalData?.subStage || 'order').toLowerCase().replace(/\s+/g, '-');
-    let activeSub = isFromAllTab ? 'order' : (fromSub || currentSub);
-    if (!isFromAllTab) {
+    let activeSub = (isFromAllTab || isCompletedOrderDetail) ? 'order' : (fromSub || currentSub);
+    if (!isFromAllTab && !isCompletedOrderDetail) {
       if (fromUrl.includes('/ready-to-pick-production')) activeSub = 'ready-to-pick-production';
       else if (fromUrl.includes('/customer-approval-awaiting')) activeSub = 'customer-approval-awaiting';
       else if (fromUrl.includes('/sample/staging-room') || fromUrl.includes('/staging-ground')) activeSub = 'staging-ground';
@@ -6944,6 +7332,7 @@ function OrderManagement() {
 
     const isExecutionStageView = Boolean(
       !isFromAllTab &&
+      !isCompletedOrderDetail &&
       editId && (
         activeSub === 'dtf-pending' ||
         activeSub === 'stock' ||
@@ -6970,7 +7359,7 @@ function OrderManagement() {
       activeSub !== 'stock'
     );
 
-    if (isExecutionStageView) {
+    if (isExecutionStageView || isCompletedOrderDetail) {
       isReadOnly = true;
     }
 
@@ -7081,7 +7470,7 @@ function OrderManagement() {
               className="back-to-order-btn"
             >
               <ArrowLeft size={18} />
-              <span>{searchParams.get('from')?.includes('/approvals') || isLeadManager ? 'Back to Approvals' : searchParams.get('from')?.includes('/order/leads') || (query || '').toLowerCase().trim() === 'lead' ? 'Back to Leads' : searchParams.get('from')?.endsWith('/all') ? 'Back to All' : 'Back to Order'}</span>
+              <span>{searchParams.get('from')?.includes('/completed-orders') ? 'Back to Completed Orders' : searchParams.get('from')?.includes('/approvals') || isLeadManager ? 'Back to Approvals' : searchParams.get('from')?.includes('/order/leads') || (query || '').toLowerCase().trim() === 'lead' ? 'Back to Leads' : searchParams.get('from')?.endsWith('/all') ? 'Back to All' : 'Back to Order'}</span>
             </button>
 
             {/* Top Right Action Buttons opposite to Back to Order */}
@@ -7299,24 +7688,26 @@ function OrderManagement() {
                   </>
                 ) : (
                   isReadOnly ? (
-                    <button
-                      type="button"
-                      onClick={() => setIsEditing(true)}
-                      className="btn-primary"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '9px 20px',
-                        borderRadius: '8px',
-                        fontSize: '13px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <Edit2 size={15} />
-                      <span>{(query || '').toLowerCase().trim() === 'lead' ? 'Edit Lead' : 'Edit Order'}</span>
-                    </button>
+                    !isCompletedOrderDetail && (
+                      <button
+                        type="button"
+                        onClick={() => setIsEditing(true)}
+                        className="btn-primary"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '9px 20px',
+                          borderRadius: '8px',
+                          fontSize: '13px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Edit2 size={15} />
+                        <span>{(query || '').toLowerCase().trim() === 'lead' ? 'Edit Lead' : 'Edit Order'}</span>
+                      </button>
+                    )
                   ) : (
                     <>
                       <button
@@ -7456,6 +7847,8 @@ function OrderManagement() {
           )}
           {editId && orderApprovalData && isExecutionStageView && (!hasExecutionStageTabs || executionActiveTab === 'stage') && renderStageWorkflowCard()}
 
+          {isCompletedOrderDetail && orderApprovalData && renderCompletedOrderFullSummary()}
+
 
 
           {editId && isOrderReferredBack && !isExecutionStageView && (
@@ -7485,7 +7878,7 @@ function OrderManagement() {
 
           {(!isExecutionStageView || (hasExecutionStageTabs && executionActiveTab === 'order')) && (
             <form className="form-container" onSubmit={handleFormSubmit} ref={formRef}>
-              <fieldset disabled={isExecutionStageView && !isEditingItems} style={{ border: 'none', padding: 0, margin: 0, width: '100%' }}>
+              <fieldset disabled={(isExecutionStageView || isCompletedOrderDetail) && !isEditingItems} style={{ border: 'none', padding: 0, margin: 0, width: '100%' }}>
                 <div className="form-section">
                   <div className="form-section-title">Lead Form</div>
 
@@ -7783,10 +8176,9 @@ function OrderManagement() {
                     </div>
 
                     <div className="form-group">
-                      <label>Pincode {(query || '').toLowerCase().trim() === 'order' ? '*' : ''}</label>
+                      <label>Pincode</label>
                       <input
                         type="text"
-                        required={(query || '').toLowerCase().trim() === 'order'}
                         disabled={isReadOnly}
                         value={formData.pincode}
                         onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
@@ -8185,7 +8577,7 @@ function OrderManagement() {
                         </div>
 
                         {/* Top Right Action Button: Lead Manager can edit Add Item section */}
-                        {canEditItemsAsManager && isReadOnly && (
+                        {canEditItemsAsManager && !isCompletedOrderDetail && isReadOnly && (
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             {!isEditingItems ? (
                               <button
@@ -8672,7 +9064,7 @@ function OrderManagement() {
                       </div>
                     </div>
 
-                    {!isExecutionStageView && !isLeadManager && !isApprovalReview && (
+                    {!isExecutionStageView && !isCompletedOrderDetail && !isLeadManager && !isApprovalReview && (
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '32px' }}>
                         {editId && isReadOnly && (
                           <button
@@ -10200,7 +10592,7 @@ function OrderManagement() {
                           navigate(item._coordUrl);
                           return;
                         }
-                        const editParam = isLeadManager ? 'false' : 'true';
+                        const editParam = (isLeadManager || currentSubStage === 'completed-orders') ? 'false' : 'true';
                         navigate(`/order/create-lead?id=${item._id}&edit=${editParam}&from=${encodeURIComponent(location.pathname)}&stage=${encodeURIComponent(item.orderStage || 'sample')}`);
                       }}
                       style={{
@@ -10316,8 +10708,10 @@ function OrderManagement() {
                             const isApproved = !isReferred && stageInfo.status === 'approved';
                             const displayStatus = isReferred
                               ? 'Referred Back'
-                              : isApproved
-                                ? 'Approved'
+                              : (stageInfo.isCompleted && currentSubStage === 'completed-orders')
+                                ? 'Completed'
+                                : isApproved
+                                  ? 'Approved'
                                 : (isDraftRow || (isLeadRow && item.approvalStatus === 'Lead' && item.isDraft))
                                   ? 'Draft'
                                   : isLeadRow

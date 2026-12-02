@@ -416,6 +416,10 @@ const leadSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    completedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     collection: "leads",

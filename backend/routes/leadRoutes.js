@@ -306,6 +306,7 @@ const formatSubStageLabel = (s) => {
   if (str === "payment-confirmation") return "Payment Confirmation";
   if (str === "delivery-pending") return "Delivery Pending";
   if (str === "customer-support") return "Customer Support";
+  if (str === "completed-orders") return "Completed Orders";
   if (str === "logo-printing") return "Logo Printing";
   if (str === "logo-cutting") return "Logo Cutting";
   return str
@@ -1866,7 +1867,13 @@ router.patch("/:id/stage-transition", async (req, res) => {
           lead.markModified("completeDeliveryPendingData");
         }
         if (fromSubStage === "delivered" || toSubStage === "delivered") {
-          lead.completeDeliveredData = { ...(lead.completeDeliveredData || {}), ...stageData };
+          lead.completeDeliveredData = {
+            ...(lead.completeDeliveredData || {}),
+            ...stageData,
+            ...(action === "submit" && fromSubStage === "delivered"
+              ? { submittedAt: new Date(), submittedBy: author || "Operator" }
+              : {}),
+          };
           lead.markModified("completeDeliveredData");
         }
         if (fromSubStage === "customer-support" || toSubStage === "customer-support") {
@@ -1887,6 +1894,12 @@ router.patch("/:id/stage-transition", async (req, res) => {
     if (action === "submit" && activeStage === "sample" && fromSubStage === "customer-approval-awaiting") {
       const isApproved = stageData?.customerApproved === "yes" || stageData?.customerApproved === true;
       if (isApproved) {
+        lead.customerApprovalData = {
+          ...(lead.customerApprovalData || {}),
+          approvedAt: new Date(),
+          approvedBy: author || "Operator",
+        };
+        lead.markModified("customerApprovalData");
         const paymentStatus = stageData?.paymentStatus;
         if (paymentStatus === "fully_received") {
           // Direct to COMPLETE stage! Skip Partial!
@@ -2030,6 +2043,12 @@ router.patch("/:id/stage-transition", async (req, res) => {
 
     // Transition 2: Payment Confirmation submitted in Partial -> Move to Complete & trigger Stock and Production tasks!
     if (action === "submit" && activeStage === "partial" && fromSubStage === "payment-confirmation") {
+      lead.partialPaymentConfirmationData = {
+        ...(lead.partialPaymentConfirmationData || {}),
+        paidAt: new Date(),
+        verifiedBy: author || "Operator",
+      };
+      lead.markModified("partialPaymentConfirmationData");
       lead.orderStage = "complete";
       lead.subStage = "order";
       lead.approvalStatus = "Pending";
@@ -2099,9 +2118,16 @@ router.patch("/:id/stage-transition", async (req, res) => {
     // Transition 3: Final step of Complete (Customer Support) completed -> Mark order as Completed!
     if (action === "submit" && activeStage === "complete" && fromSubStage === "customer-support") {
       lead.orderStage = "complete";
-      lead.subStage = "customer-support";
+      lead.subStage = isEmbroidery(lead) ? "customer-support" : "completed-orders";
       lead.approvalStatus = "Completed";
       lead.isCompleted = true;
+      lead.completedAt = new Date();
+      lead.completeCustomerSupportData = {
+        ...(lead.completeCustomerSupportData || {}),
+        approvedAt: new Date(),
+        approvedBy: author || "Customer Support",
+      };
+      lead.markModified("completeCustomerSupportData");
     }
 
     // Coordinator Sample Handover Endpoint

@@ -293,6 +293,7 @@ function Dashboard() {
   const [selectedStageFilter, setSelectedStageFilter] = useState("all"); // "all" | "sample" | "partial" | "complete"
   const [hoveredStack, setHoveredStack] = useState(null); // tooltip data for main chart
   const [hoveredDay, setHoveredDay] = useState(null); // tooltip data for velocity chart
+  const [weeklyOffset, setWeeklyOffset] = useState(0); // 0 = current Mon-Sun week, -1 = prev week, etc.
   const [showRepeatDetailsModal, setShowRepeatDetailsModal] = useState(false);
   const [hoveredCompletedSegment, setHoveredCompletedSegment] = useState(null);
   const [hoveredPendingSegment, setHoveredPendingSegment] = useState(null);
@@ -1110,45 +1111,96 @@ function Dashboard() {
     };
   }, [effectiveOverviewRawLeads, effectiveOverviewLeads, salesTimeFrame, customStartDate, customEndDate, chartViewMode]);
 
-  // Weekly Order Velocity Data (Dynamic when employee selected)
-  const weeklyVelocityData = useMemo(() => {
-    const baseline = [
-      { day: "Mon", standard: 10, urgent: 4, total: 14, isPeak: false },
-      { day: "Tue", standard: 13, urgent: 5, total: 18, isPeak: true },
-      { day: "Wed", standard: 9, urgent: 3, total: 12, isPeak: false },
-      { day: "Thu", standard: 7, urgent: 2, total: 9, isPeak: false },
-      { day: "Fri", standard: 11, urgent: 4, total: 15, isPeak: false },
-      { day: "Sat", standard: 6, urgent: 2, total: 8, isPeak: false },
-      { day: "Sun", standard: 4, urgent: 1, total: 5, isPeak: false },
-    ];
-    if (selectedOverviewEmployee === "all") return baseline;
-
-    const leadsList = (effectiveOverviewRawLeads && effectiveOverviewRawLeads.length > 0)
-      ? effectiveOverviewRawLeads
-      : (effectiveOverviewLeads && effectiveOverviewLeads.length > 0)
-        ? effectiveOverviewLeads
-        : [];
-
-    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const dayMap = {
-      Mon: { day: "Mon", standard: 0, urgent: 0, total: 0 },
-      Tue: { day: "Tue", standard: 0, urgent: 0, total: 0 },
-      Wed: { day: "Wed", standard: 0, urgent: 0, total: 0 },
-      Thu: { day: "Thu", standard: 0, urgent: 0, total: 0 },
-      Fri: { day: "Fri", standard: 0, urgent: 0, total: 0 },
-      Sat: { day: "Sat", standard: 0, urgent: 0, total: 0 },
-      Sun: { day: "Sun", standard: 0, urgent: 0, total: 0 },
+  // Weekly Activity Data (Live from DB orders by Order Created Date, Mon–Sun of selected week)
+  const weeklyVelocityStats = useMemo(() => {
+    const parseLocalDate = (lead) => {
+      if (lead.createdAt) {
+        const dt = new Date(lead.createdAt);
+        if (!isNaN(dt.getTime())) return dt;
+      }
+      const raw = lead.createdOn || lead.date;
+      if (typeof raw === "string") {
+        const ymd = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (ymd) {
+          return new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]), 12, 0, 0);
+        }
+        const dt = new Date(raw);
+        if (!isNaN(dt.getTime())) return dt;
+      }
+      return null;
     };
 
-    leadsList.forEach((l) => {
-      const dStr = l.createdAt || l.deliveryDate || l.date;
-      const d = dStr ? new Date(dStr) : null;
-      const dayName = (d && !isNaN(d.getTime())) ? dayNames[d.getDay()] : "Mon";
-      const isUrgent = (l.urgency || "").toLowerCase().trim() === "yes" ||
-                       (l.urgency || "").toLowerCase().trim() === "urgent" ||
-                       (l.priority || "").toLowerCase().trim() === "urgent" ||
-                       (l.orderType || "").toLowerCase().trim() === "urgent" ||
-                       Boolean(l.isUrgent);
+    const now = new Date();
+    const diffToMon = (now.getDay() + 6) % 7;
+    const weekStart = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - diffToMon + weeklyOffset * 7,
+      0,
+      0,
+      0,
+      0
+    );
+    const weekEnd = new Date(
+      weekStart.getFullYear(),
+      weekStart.getMonth(),
+      weekStart.getDate() + 6,
+      23,
+      59,
+      59,
+      999
+    );
+
+    const fmtShort = (d) =>
+      d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const rangeLabel = `${fmtShort(weekStart)} – ${fmtShort(weekEnd)}`;
+
+    const dayOrder = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const dayMap = {};
+    dayOrder.forEach((dn, idx) => {
+      const d = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + idx);
+      dayMap[dn] = {
+        day: dn,
+        dateLabel: fmtShort(d),
+        standard: 0,
+        urgent: 0,
+        total: 0,
+      };
+    });
+
+    const sourceList =
+      effectiveOverviewRawLeads && effectiveOverviewRawLeads.length > 0
+        ? effectiveOverviewRawLeads
+        : effectiveOverviewLeads && effectiveOverviewLeads.length > 0
+          ? effectiveOverviewLeads
+          : [];
+
+    sourceList.forEach((l) => {
+      const q = (l.query || "").toLowerCase().trim();
+      const appr = (l.approvalStatus || "").toLowerCase().trim();
+      const leadAppr = (l.leadApproval?.status || "").toLowerCase().trim();
+      const isOrder =
+        (q === "order" || Boolean(l.orderId) || Boolean(l.orderStage)) &&
+        q !== "lead" &&
+        !l.isDraft &&
+        appr !== "draft" &&
+        leadAppr !== "draft";
+      if (!isOrder) return;
+
+      const created = parseLocalDate(l);
+      if (!created || created < weekStart || created > weekEnd) return;
+
+      const dayName = dayNames[created.getDay()];
+      const urgStr = (l.urgency || "").toLowerCase().trim();
+      const isUrgent =
+        urgStr === "yes" ||
+        urgStr.includes("urgent") ||
+        urgStr === "high" ||
+        (l.priority || "").toLowerCase().trim() === "urgent" ||
+        (l.orderType || "").toLowerCase().trim() === "urgent" ||
+        Boolean(l.isUrgent);
+
       if (dayMap[dayName]) {
         if (isUrgent) {
           dayMap[dayName].urgent += 1;
@@ -1159,13 +1211,22 @@ function Dashboard() {
       }
     });
 
-    const result = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((dn) => dayMap[dn]);
-    const maxVal = Math.max(...result.map((r) => r.total), 0);
-    return result.map((r) => ({
+    const rawDays = dayOrder.map((dn) => dayMap[dn]);
+    const maxVal = Math.max(...rawDays.map((r) => r.total), 0);
+    const days = rawDays.map((r) => ({
       ...r,
       isPeak: maxVal > 0 && r.total === maxVal,
     }));
-  }, [selectedOverviewEmployee, effectiveOverviewRawLeads, effectiveOverviewLeads]);
+
+    const peakDays = days.filter((d) => d.isPeak).map((d) => d.day);
+    const peakLabel = peakDays.length > 0 ? peakDays.join(", ") : "—";
+    const totalOrders = days.reduce((sum, d) => sum + d.total, 0);
+    const dailyAvg = (totalOrders / 7).toFixed(1);
+
+    return { days, peakLabel, totalOrders, dailyAvg, rangeLabel };
+  }, [effectiveOverviewRawLeads, effectiveOverviewLeads, weeklyOffset]);
+
+  const weeklyVelocityData = weeklyVelocityStats.days;
 
   // Helper to determine inactive employees based on form selection (e.g., 'Inactive (Disabled)')
   const isEmployeeInactive = (emp) => {
@@ -2814,10 +2875,56 @@ function Dashboard() {
                 <div className="card-header-clean">
                   <div>
                     <h3>Weekly Activity</h3>
+                    <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px", fontWeight: 500 }}>
+                      {weeklyVelocityStats.rangeLabel} {weeklyOffset === 0 ? "(This Week)" : ""}
+                    </div>
                   </div>
                   <div className="velocity-header-tags">
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+                      <button
+                        type="button"
+                        onClick={() => { setHoveredDay(null); setWeeklyOffset((w) => w - 1); }}
+                        title="Previous Week"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: "24px",
+                          height: "24px",
+                          borderRadius: "6px",
+                          border: "1px solid #e2e8f0",
+                          background: "#ffffff",
+                          color: "#475569",
+                          cursor: "pointer",
+                          padding: 0,
+                        }}
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={weeklyOffset >= 0}
+                        onClick={() => { setHoveredDay(null); setWeeklyOffset((w) => Math.min(0, w + 1)); }}
+                        title="Next Week"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: "24px",
+                          height: "24px",
+                          borderRadius: "6px",
+                          border: "1px solid #e2e8f0",
+                          background: "#ffffff",
+                          color: weeklyOffset >= 0 ? "#cbd5e1" : "#475569",
+                          cursor: weeklyOffset >= 0 ? "not-allowed" : "pointer",
+                          padding: 0,
+                        }}
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
                     <span className="peak-day-badge">
-                      <Flame size={12} color="#f97316" /> Peak: Tue
+                      <Flame size={12} color="#f97316" /> Peak: {weeklyVelocityStats.peakLabel}
                     </span>
                   </div>
                 </div>
@@ -2842,7 +2949,7 @@ function Dashboard() {
                     <line x1="10" y1="105" x2="290" y2="105" stroke="#f1f5f9" strokeWidth="1" />
 
                     {(() => {
-                      const maxTotal = Math.max(20, ...weeklyVelocityData.map(item => item.total));
+                      const maxTotal = Math.max(4, ...weeklyVelocityData.map(item => item.total));
                       const colW = 20;
                       const spacing = (300 - (7 * colW)) / 8;
 
@@ -2876,33 +2983,37 @@ function Dashboard() {
                             {hoveredDay && hoveredDay.day === item.day && (
                               <rect
                                 x={x - 4}
-                                y={item.isPeak ? yUrgent - 24 : yUrgent - 6}
+                                y={item.isPeak ? yUrgent - 24 : Math.min(yUrgent - 6, yBase - 14)}
                                 width={colW + 8}
-                                height={yBase - (item.isPeak ? yUrgent - 24 : yUrgent - 6) + 4}
+                                height={yBase - (item.isPeak ? yUrgent - 24 : Math.min(yUrgent - 6, yBase - 14)) + 4}
                                 rx="8"
                                 fill="rgba(59, 130, 246, 0.08)"
                               />
                             )}
-                            <rect
-                              x={x}
-                              y={yStd}
-                              width={colW}
-                              height={stdH}
-                              rx="5"
-                              fill={item.isPeak ? "url(#peakGlowGrad)" : "url(#stdBarGrad)"}
-                              className="velocity-bar-rect"
-                            />
-                            <rect
-                              x={x}
-                              y={yUrgent}
-                              width={colW}
-                              height={urgentH}
-                              rx="5"
-                              fill="url(#urgentBarGrad)"
-                              className="velocity-bar-rect"
-                            />
+                            {stdH > 0 && (
+                              <rect
+                                x={x}
+                                y={yStd}
+                                width={colW}
+                                height={stdH}
+                                rx="5"
+                                fill={item.isPeak ? "url(#peakGlowGrad)" : "url(#stdBarGrad)"}
+                                className="velocity-bar-rect"
+                              />
+                            )}
+                            {urgentH > 0 && (
+                              <rect
+                                x={x}
+                                y={yUrgent}
+                                width={colW}
+                                height={urgentH}
+                                rx="5"
+                                fill="url(#urgentBarGrad)"
+                                className="velocity-bar-rect"
+                              />
+                            )}
 
-                            {item.isPeak && (
+                            {item.isPeak && item.total > 0 && (
                               <g>
                                 <rect
                                   x={x - 8}
@@ -2943,9 +3054,11 @@ function Dashboard() {
 
                   {hoveredDay && (
                     <div className="velocity-floating-tooltip">
-                      <span className="vel-tip-day">{hoveredDay.day}</span>
+                      <span className="vel-tip-day">{hoveredDay.day} ({hoveredDay.dateLabel})</span>
                       <span className="vel-tip-sep">•</span>
-                      <span className="vel-tip-total">{hoveredDay.total} orders</span>
+                      <span className="vel-tip-total">
+                        {hoveredDay.total} {hoveredDay.total === 1 ? "order" : "orders"}
+                      </span>
                       <span className="vel-tip-divider">|</span>
                       <span className="vel-tip-stat std">
                         <span className="vel-tip-dot std"></span>
@@ -2969,7 +3082,7 @@ function Dashboard() {
                     </span>
                   </div>
                   <span className="vel-meta-stat">
-                    Avg: 3.2 Days
+                    Total: {weeklyVelocityStats.totalOrders} {weeklyVelocityStats.totalOrders === 1 ? "Order" : "Orders"} • Avg: {weeklyVelocityStats.dailyAvg} / day
                   </span>
                 </div>
               </div>

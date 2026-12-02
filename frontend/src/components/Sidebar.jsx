@@ -114,7 +114,7 @@ function Sidebar() {
     leads: isOrderRoute && (activePath.startsWith('/order/leads') || activePath === '/order/leads'),
     sample: isOrderRoute && activePath.startsWith('/order/sample'),
     partial: isOrderRoute && activePath.startsWith('/order/partial'),
-    complete: isOrderRoute && activePath.startsWith('/order/complete'),
+    complete: isOrderRoute && (activePath === '/order/complete' || activePath.startsWith('/order/complete/')),
     embroideryLeads: isOrderRoute && activePath.startsWith('/order/embroidery/leads'),
     embroiderySample: isOrderRoute && activePath.startsWith('/order/embroidery/sample'),
   });
@@ -139,7 +139,7 @@ function Sidebar() {
       setOpenSubMenus(prev => ({ ...prev, sample: true }));
     } else if (activePath.startsWith('/order/partial')) {
       setOpenSubMenus(prev => ({ ...prev, partial: true }));
-    } else if (activePath.startsWith('/order/complete')) {
+    } else if (activePath === '/order/complete' || activePath.startsWith('/order/complete/')) {
       setOpenSubMenus(prev => ({ ...prev, complete: true }));
     }
   }, [isOrderRoute, activePath]);
@@ -432,7 +432,7 @@ function Sidebar() {
                     {/* Complete */}
                     <div className="sidebar-nested-accordion">
                       <div
-                        className={`sidebar-submenu-header ${isOrderRoute && activePath.startsWith('/order/complete') ? 'active' : ''}`}
+                        className={`sidebar-submenu-header ${isOrderRoute && (activePath === '/order/complete' || activePath.startsWith('/order/complete/')) ? 'active' : ''}`}
                         onClick={() => toggleSubMenu('complete')}
                       >
                         <div className="submenu-header-content">
@@ -469,6 +469,19 @@ function Sidebar() {
                       >
                         <span className="childmenu-dot"></span>
                         Customer support
+                      </NavLink>
+                    )}
+
+                    {/* Completed Orders */}
+                    {!isCoordinator && (
+                      <NavLink
+                        to="/order/completed-orders"
+                        className={({ isActive }) =>
+                          `sidebar-childmenu-item ${(isActive || (isOrderRoute && activePath === '/order/completed-orders')) ? "active" : ""}`
+                        }
+                      >
+                        <span className="childmenu-dot"></span>
+                        Completed Orders
                       </NavLink>
                     )}
                   </div>
