@@ -2613,6 +2613,15 @@ function OrderManagement() {
     return s;
   };
 
+  const isCatalogItem = (it) => {
+    if (!it) return false;
+    if (it.itemType === 'others') return false;
+    if (isTshirt(it)) return true;
+    const itemName = (it.item || it.itemType || '').trim().toLowerCase();
+    if (!itemName) return false;
+    return (masterItems || []).some((m) => (m?.name || '').trim().toLowerCase() === itemName);
+  };
+
   const validateOrderItems = (itemsList) => {
     if (!itemsList || itemsList.length === 0) {
       alert('Please add at least one item using "Add Item".');
@@ -2626,7 +2635,7 @@ function OrderManagement() {
       const hasPrice = it.pricePerPiece !== undefined && it.pricePerPiece !== '' && !isNaN(Number(it.pricePerPiece)) && Number(it.pricePerPiece) > 0;
       const hasColor = (it.color || '').trim().length > 0;
 
-      if (isTshirt(it)) {
+      if (isCatalogItem(it)) {
         const hasPrintingType = (it.printingType || '').trim().length > 0;
         const needsSubOption = (it.printingType || '').trim() === 'Sublimation';
         const hasSubOption = !needsSubOption || (it.sublimationOption || '').trim().length > 0;
@@ -7327,30 +7336,32 @@ function OrderManagement() {
                         <X size={15} />
                         <span>Cancel</span>
                       </button>
-                      <button
-                        type="button"
-                        disabled={isFormSaving}
-                        onClick={() => {
-                          const isLeadContext = (query || '').toLowerCase().trim() === 'lead' || ((orderApprovalData?.query || 'lead').toLowerCase().trim() !== 'order' && !isSubmitted);
-                          const isDraftOrder = orderApprovalData?.approvalStatus === 'Draft' || orderApprovalData?.leadApproval?.status === 'Draft' || orderApprovalData?.isDraft;
-                          handleSaveExistingOrder((isLeadContext || isDraftOrder) ? 'save' : 'update');
-                        }}
-                        className="btn-primary"
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '9px 22px',
-                          borderRadius: '8px',
-                          fontSize: '13px',
-                          fontWeight: 600,
-                          opacity: isFormSaving ? 0.5 : 1,
-                          cursor: isFormSaving ? 'not-allowed' : 'pointer',
-                        }}
-                      >
-                        <Check size={15} />
-                        <span>{isFormSaving ? 'Saving...' : 'Save Changes'}</span>
-                      </button>
+                      {((query || '').toLowerCase().trim() === 'lead' ||
+                        ((orderApprovalData?.query || 'lead').toLowerCase().trim() !== 'order' && !isSubmitted) ||
+                        orderApprovalData?.approvalStatus === 'Draft' ||
+                        orderApprovalData?.leadApproval?.status === 'Draft' ||
+                        orderApprovalData?.isDraft) && (
+                        <button
+                          type="button"
+                          disabled={isFormSaving}
+                          onClick={() => handleSaveExistingOrder('save')}
+                          className="btn-primary"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '9px 22px',
+                            borderRadius: '8px',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            opacity: isFormSaving ? 0.5 : 1,
+                            cursor: isFormSaving ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          <Check size={15} />
+                          <span>{isFormSaving ? 'Saving...' : 'Save'}</span>
+                        </button>
+                      )}
                     </>
                   )
                 )}
@@ -8317,7 +8328,6 @@ function OrderManagement() {
                                               itemType: isTshirtSelected ? 't-shirt' : selected,
                                               item: selected,
                                               enterItem: '',
-                                              ...(!isTshirtSelected ? { printingType: '', sublimationOption: '' } : {}),
                                             });
                                           }
                                         }}
@@ -8352,11 +8362,11 @@ function OrderManagement() {
                                 );
                               })()}
 
-                              {isTshirt(item) && (
+                              {isCatalogItem(item) && (
                                 <div style={{ flex: '1.2 1 125px', minWidth: '115px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
                                   <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>Printing Type *</label>
                                   <select
-                                    required={isTshirt(item)}
+                                    required={isCatalogItem(item)}
                                     disabled={isItemsReadOnly}
                                     value={item.printingType || ''}
                                     onChange={(e) => {
@@ -8376,11 +8386,11 @@ function OrderManagement() {
                                 </div>
                               )}
 
-                              {isTshirt(item) && (item.printingType || '') === 'Sublimation' && (
+                              {isCatalogItem(item) && (item.printingType || '') === 'Sublimation' && (
                                 <div style={{ flex: '0.8 1 80px', minWidth: '75px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
                                   <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>Option *</label>
                                   <select
-                                    required={isTshirt(item) && (item.printingType || '') === 'Sublimation'}
+                                    required={isCatalogItem(item) && (item.printingType || '') === 'Sublimation'}
                                     disabled={isItemsReadOnly}
                                     value={item.sublimationOption || ''}
                                     onChange={(e) => handleItemChange(item.id ?? item._id, 'sublimationOption', e.target.value)}
@@ -8393,11 +8403,11 @@ function OrderManagement() {
                                 </div>
                               )}
 
-                              {isTshirt(item) && (
+                              {isCatalogItem(item) && (
                                 <div style={{ flex: '1.1 1 115px', minWidth: '105px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
                                   <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>NECKTYPE *</label>
                                   <select
-                                    required={isTshirt(item)}
+                                    required={isCatalogItem(item)}
                                     disabled={isItemsReadOnly}
                                     value={
                                       item.neckType
@@ -8419,11 +8429,11 @@ function OrderManagement() {
 
                               <div style={{ flex: '1 1 95px', minWidth: '85px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
                                 <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>
-                                  Fabric {isTshirt(item) ? '*' : ''}
+                                  Fabric {isCatalogItem(item) ? '*' : ''}
                                 </label>
                                 <input
                                   type="text"
-                                  required={isTshirt(item)}
+                                  required={isCatalogItem(item)}
                                   disabled={isItemsReadOnly}
                                   value={item.fabric || ''}
                                   onChange={(e) => handleItemChange(item.id ?? item._id, 'fabric', e.target.value)}
@@ -8456,10 +8466,10 @@ function OrderManagement() {
                               </div>
                               <div style={{ flex: '0.8 1 75px', minWidth: '65px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
                                 <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>
-                                  Size {isTshirt(item) ? '*' : ''}
+                                  Size {isCatalogItem(item) ? '*' : ''}
                                 </label>
                                 <select
-                                  required={isTshirt(item)}
+                                  required={isCatalogItem(item)}
                                   disabled={isItemsReadOnly}
                                   value={item.size || ''}
                                   onChange={(e) => handleItemChange(item.id ?? item._id, 'size', e.target.value)}
@@ -8685,25 +8695,40 @@ function OrderManagement() {
                             >
                               Cancel
                             </button>
-                            <button
-                              type="button"
-                              disabled={isFormSaving}
-                              onClick={() => {
-                                const isLeadToOrder = (orderApprovalData?.query || 'lead').toLowerCase().trim() !== 'order' && (query || '').toLowerCase().trim() === 'order';
-                                const isDraft = orderApprovalData?.approvalStatus === 'Draft' || orderApprovalData?.leadApproval?.status === 'Draft' || orderApprovalData?.isDraft;
-                                handleSaveExistingOrder((isLeadToOrder || isDraft) ? 'submit' : 'update');
-                              }}
-                              className="btn-primary"
-                              style={{ padding: '10px 32px', opacity: isFormSaving ? 0.5 : 1, cursor: isFormSaving ? 'not-allowed' : 'pointer' }}
-                            >
-                              {isFormSaving
-                                ? 'Saving...'
-                                : ((orderApprovalData?.query || 'lead').toLowerCase().trim() !== 'order' && (query || '').toLowerCase().trim() === 'order'
-                                  ? 'Submit'
-                                  : (orderApprovalData?.approvalStatus === 'Draft' || orderApprovalData?.leadApproval?.status === 'Draft' || orderApprovalData?.isDraft)
-                                  ? 'Submit Order'
-                                  : 'Save Changes')}
-                            </button>
+                            {(() => {
+                              const isLeadRecord = (query || '').toLowerCase().trim() === 'lead';
+                              const isLeadToOrder = (orderApprovalData?.query || 'lead').toLowerCase().trim() !== 'order' && (query || '').toLowerCase().trim() === 'order';
+                              const isDraft = orderApprovalData?.approvalStatus === 'Draft' || orderApprovalData?.leadApproval?.status === 'Draft' || orderApprovalData?.isDraft;
+                              if (!isLeadRecord && !isLeadToOrder && !isDraft) return null;
+                              return (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isFormSaving}
+                                    onClick={() => handleSaveExistingOrder('save')}
+                                    className="btn-secondary"
+                                    style={{ padding: '10px 24px', opacity: isFormSaving ? 0.5 : 1, cursor: isFormSaving ? 'not-allowed' : 'pointer' }}
+                                  >
+                                    {isFormSaving ? 'Saving...' : 'Save Changes'}
+                                  </button>
+                                  {(isLeadToOrder || isDraft) && (
+                                    <button
+                                      type="button"
+                                      disabled={isFormSaving}
+                                      onClick={() => handleSaveExistingOrder('submit')}
+                                      className="btn-primary"
+                                      style={{ padding: '10px 32px', opacity: isFormSaving ? 0.5 : 1, cursor: isFormSaving ? 'not-allowed' : 'pointer' }}
+                                    >
+                                      {isFormSaving
+                                        ? 'Submitting...'
+                                        : isLeadToOrder
+                                        ? 'Submit'
+                                        : 'Submit Order'}
+                                    </button>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </>
                         )}
 
