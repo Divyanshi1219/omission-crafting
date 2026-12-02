@@ -13,7 +13,8 @@ import {
   SlidersHorizontal,
   Boxes,
   ShieldCheck,
-  Package
+  Package,
+  CalendarDays
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { usePermissions } from "../context/PermissionContext";
@@ -775,6 +776,17 @@ function Sidebar() {
             )}
           </div>
         )}
+
+        {/* LMS (Leave Management System - available for every profile) */}
+        <NavLink
+          to="/lms"
+          className={({ isActive }) =>
+            `sidebar-item ${isActive ? "active" : ""}`
+          }
+        >
+          <CalendarDays size={20} />
+          <span>LMS</span>
+        </NavLink>
 
         {/* Stock Room Section */}
         {showStockRoom && (

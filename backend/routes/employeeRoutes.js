@@ -32,7 +32,17 @@ router.get("/:id", async (req, res) => {
 // POST /api/employees - create (or update if _id provided)
 router.post("/", async (req, res) => {
   try {
-    const { _id, ...data } = req.body;
+    const {
+      _id,
+      userPrincipalName,
+      authorizationInfo,
+      sponsors,
+      faxNumber,
+      mailNickname,
+      ageGroup,
+      consentForMinor,
+      ...data
+    } = req.body;
     if (_id) {
       const updated = await Employee.findByIdAndUpdate(_id, data, {
         new: true,

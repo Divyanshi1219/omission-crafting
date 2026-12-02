@@ -598,24 +598,30 @@ const getDefaultDeliveryDate = () => {
 
 function OrderManagement() {
   const { currentUser, profiles } = useAuth();
-  const [employeeList, setEmployeeList] = useState(() => getStaticEmployeeNames(profiles));
+  const [employeeList, setEmployeeList] = useState([]);
+  const [empSearchOpen, setEmpSearchOpen] = useState(false);
+  const [empSearchTerm, setEmpSearchTerm] = useState('');
+  const empDropdownRef = useRef(null);
   const [backupSearchOpen, setBackupSearchOpen] = useState(false);
   const [backupSearchTerm, setBackupSearchTerm] = useState('');
   const backupDropdownRef = useRef(null);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
+      if (empDropdownRef.current && !empDropdownRef.current.contains(e.target)) {
+        setEmpSearchOpen(false);
+      }
       if (backupDropdownRef.current && !backupDropdownRef.current.contains(e.target)) {
         setBackupSearchOpen(false);
       }
     };
-    if (backupSearchOpen) {
+    if (empSearchOpen || backupSearchOpen) {
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [backupSearchOpen]);
+  }, [empSearchOpen, backupSearchOpen]);
 
   useEffect(() => {
     let isMounted = true;
@@ -7895,20 +7901,133 @@ function OrderManagement() {
                       />
                     </div>
 
-                    <div className="form-group">
+                    <div className="form-group" ref={empDropdownRef} style={{ position: 'relative' }}>
                       <label>Employee Name</label>
-                      <input
-                        type="text"
-                        readOnly={!isCEO || isReadOnly}
-                        disabled={!isCEO || isReadOnly}
-                        value={formData.employeeName !== undefined ? formData.employeeName : (editId && orderApprovalData?.employeeName ? orderApprovalData.employeeName : (currentUser?.name || ''))}
-                        onChange={(e) => setFormData({ ...formData, employeeName: e.target.value })}
-                        style={{
-                          background: 'rgba(0,0,0,0.02)',
-                          color: '#0f172a',
-                          ...((!isCEO || isReadOnly) ? { cursor: 'not-allowed' } : {}),
-                        }}
-                      />
+                      {(!isCEO || isReadOnly) ? (
+                        <input
+                          type="text"
+                          readOnly
+                          disabled
+                          value={formData.employeeName !== undefined ? formData.employeeName : (editId && orderApprovalData?.employeeName ? orderApprovalData.employeeName : (currentUser?.name || ''))}
+                          style={{
+                            background: 'rgba(0,0,0,0.02)',
+                            color: '#0f172a',
+                            cursor: 'not-allowed',
+                          }}
+                        />
+                      ) : (
+                        <div style={{ position: 'relative' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEmpSearchOpen(!empSearchOpen);
+                              setEmpSearchTerm('');
+                            }}
+                            style={{
+                              width: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '10px 14px',
+                              background: '#ffffff',
+                              border: empSearchOpen ? '1px solid #3b82f6' : '1px solid #cbd5e1',
+                              borderRadius: '8px',
+                              fontSize: '14px',
+                              color: (formData.employeeName !== undefined ? formData.employeeName : (editId && orderApprovalData?.employeeName ? orderApprovalData.employeeName : (currentUser?.name || ''))) ? '#0f172a' : '#64748b',
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                              boxShadow: empSearchOpen ? '0 0 0 3px rgba(59, 130, 246, 0.15)' : 'none',
+                              transition: 'all 0.15s ease',
+                            }}
+                          >
+                            <span style={{ fontWeight: 500 }}>
+                              {(formData.employeeName !== undefined ? formData.employeeName : (editId && orderApprovalData?.employeeName ? orderApprovalData.employeeName : (currentUser?.name || ''))) || 'Select Employee'}
+                            </span>
+                            <ChevronDown size={16} color="#64748b" style={{ transform: empSearchOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }} />
+                          </button>
+
+                          {empSearchOpen && (
+                            <div
+                              style={{
+                                position: 'absolute',
+                                top: 'calc(100% + 4px)',
+                                left: 0,
+                                right: 0,
+                                background: '#ffffff',
+                                border: '1px solid #cbd5e1',
+                                borderRadius: '8px',
+                                boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1)',
+                                zIndex: 1000,
+                                padding: '8px',
+                              }}
+                            >
+                              <div style={{ position: 'relative', marginBottom: '8px' }}>
+                                <Search size={14} color="#94a3b8" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  placeholder="Search employee..."
+                                  value={empSearchTerm}
+                                  onChange={(e) => setEmpSearchTerm(e.target.value)}
+                                  style={{
+                                    width: '100%',
+                                    padding: '8px 12px 8px 32px',
+                                    borderRadius: '6px',
+                                    border: '1px solid #cbd5e1',
+                                    fontSize: '13px',
+                                    outline: 'none',
+                                    boxSizing: 'border-box',
+                                    background: '#f8fafc',
+                                  }}
+                                />
+                              </div>
+
+                              <div style={{ maxHeight: '200px', overflowY: 'auto' }}>
+                                {employeeList
+                                  .filter((name) => {
+                                    if (!empSearchTerm.trim()) return true;
+                                    return name.toLowerCase().includes(empSearchTerm.toLowerCase().trim());
+                                  })
+                                  .map((name) => {
+                                    const currentVal = formData.employeeName !== undefined ? formData.employeeName : (editId && orderApprovalData?.employeeName ? orderApprovalData.employeeName : (currentUser?.name || ''));
+                                    const isSelected = currentVal === name;
+                                    return (
+                                      <div
+                                        key={name}
+                                        onClick={() => {
+                                          setFormData({ ...formData, employeeName: name });
+                                          setEmpSearchOpen(false);
+                                        }}
+                                        style={{
+                                          padding: '8px 12px',
+                                          borderRadius: '6px',
+                                          fontSize: '13px',
+                                          color: isSelected ? '#1e40af' : '#1e293b',
+                                          fontWeight: isSelected ? 600 : 400,
+                                          backgroundColor: isSelected ? '#eff6ff' : 'transparent',
+                                          cursor: 'pointer',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'space-between',
+                                          marginTop: '2px',
+                                        }}
+                                        onMouseEnter={(e) => {
+                                          if (!isSelected) e.currentTarget.style.backgroundColor = '#f8fafc';
+                                        }}
+                                        onMouseLeave={(e) => {
+                                          if (!isSelected) e.currentTarget.style.backgroundColor = 'transparent';
+                                        }}
+                                      >
+                                        <span>{name}</span>
+                                        {isSelected && <Check size={14} color="#1e40af" />}
+                                      </div>
+                                    );
+                                  })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="form-group" ref={backupDropdownRef} style={{ position: 'relative' }}>

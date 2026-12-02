@@ -130,44 +130,7 @@ export const PROFILES = {
   },
 };
 
-export const SALES_EMPLOYEE_NAMES = [
-  "Neha Panchal", "Deepika", "Yanshika", "Kavita", "Mounika", "Sneha", "Sakshi",
-  "Anju", "Rinki", "Mahank", "Ranjeeta", "Kirtika", "Nandita", "Bharti",
-  "Ismiti", "Manju", "Shweta", "Nishu", "Kirti", "Tina", "Khushboo",
-  "Gungun", "Smita", "Sonali", "Shalini", "Komal", "Bindiya", "Janvi",
-  "Ankita", "Rekha", "Palak", "Swati", "Pihu", "Sakshi Rai", "Nisha",
-  "Lakshmi", "Nandini", "Vanshika", "Pooja", "Jyoti", "Maya", "Tanu",
-  "Diksha", "Leena", "Anshu", "Khushi", "Rashmi", "Vani", "Anisha"
-];
-
-const PRE_COLORS = ["#2563eb", "#7c3aed", "#db2777", "#059669", "#d97706", "#0284c7", "#4f46e5", "#e11d48"];
-
-SALES_EMPLOYEE_NAMES.forEach((name) => {
-  const key = "sales_" + name.toLowerCase().replace(/[^a-z0-9]/g, "_");
-  const fName = name.split(" ")[0].toLowerCase().replace(/[^a-z0-9]/g, "");
-  const initials = getUserInitials(name);
-  const bg = PRE_COLORS[(name.charCodeAt(0) || 0) % PRE_COLORS.length];
-
-  if (!PROFILES[key]) {
-    PROFILES[key] = {
-      id: key,
-      name,
-      role: "Sales Executive",
-      department: "Sales",
-      subtitle: "Sales • Omission Crafting",
-      email: `${fName}.sales@omissioncrafting.com`,
-      initials,
-      avatarBg: bg,
-      avatarColor: "#ffffff",
-      badge: "Sales",
-      badgeColor: "#0284c7",
-      badgeBg: "#e0f2fe",
-      description: "Client inquiries, quotation management, lead tracking, and order placement.",
-      permissions: ["Client Inquiries", "Quotation Management", "Lead Tracking", "Order Placement"],
-      stats: { clearance: "Level 2 (Commercial)", location: "Sales Suite", department: "Sales" },
-    };
-  }
-});
+export const SALES_EMPLOYEE_NAMES = [];
 
 const AuthContext = createContext(null);
 
@@ -241,7 +204,7 @@ const resolveCoreProfileKey = (emp) => {
       .then((res) => {
         const payload = res?.data;
         if (payload?.success && Array.isArray(payload.data)) {
-          const merged = { ...PROFILES };
+          const merged = {};
           payload.data.forEach((emp) => {
             const id = emp._id ? String(emp._id) : (emp.displayName || "").toLowerCase().replace(/\s+/g, "_");
             const name = emp.displayName || `${emp.firstName || ""} ${emp.lastName || ""}`.trim() || "Employee";
@@ -252,19 +215,17 @@ const resolveCoreProfileKey = (emp) => {
             const initials = getUserInitials(name);
 
             const coreKey = resolveCoreProfileKey(emp);
-            if (coreKey && merged[coreKey]) {
-              merged[coreKey] = {
-                ...merged[coreKey],
+            if (coreKey && PROFILES[coreKey]) {
+              const template = PROFILES[coreKey];
+              const targetKey = !merged[coreKey] ? coreKey : id;
+              merged[targetKey] = {
+                ...template,
+                id: targetKey,
                 name,
                 initials,
-                jobTitle: emp.jobTitle || merged[coreKey].jobTitle || merged[coreKey].role,
-                email: emp.email || merged[coreKey].email,
+                jobTitle: emp.jobTitle || template.jobTitle || template.role,
+                email: emp.email || template.email,
               };
-              return;
-            }
-
-            // Skip static sales_karan duplicate if Karan is already in PROFILES
-            if (name.toLowerCase() === (merged.sales_karan?.name || "").toLowerCase() && dept.toLowerCase().includes("sales")) {
               return;
             }
 
@@ -288,10 +249,11 @@ const resolveCoreProfileKey = (emp) => {
             };
           });
 
-          setProfiles(merged);
+          const finalProfiles = Object.keys(merged).length > 0 ? merged : { ...PROFILES };
+          setProfiles(finalProfiles);
           setCurrentUser((prev) => {
             if (!prev) return prev;
-            const live = merged[prev.id];
+            const live = finalProfiles[prev.id];
             if (live) {
               return { ...prev, ...live, initials: getUserInitials(live.name) };
             }

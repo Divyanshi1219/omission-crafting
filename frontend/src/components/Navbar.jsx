@@ -76,8 +76,9 @@ function Navbar({ darkMode, setDarkMode }) {
       }
     });
 
+    list.sort((a, b) => (a.id === currentUser?.id ? -1 : b.id === currentUser?.id ? 1 : 0));
     return list;
-  }, [profiles, roles]);
+  }, [profiles, roles, currentUser?.id]);
 
   const handleProfileSwitch = (prof) => {
     try {

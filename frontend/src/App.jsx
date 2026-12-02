@@ -19,6 +19,7 @@ import OrderTableView from "./pages/OrderTableView";
 import SalesOrdersBreakdown from "./pages/SalesOrdersBreakdown";
 import PendingPaymentsPage from "./pages/PendingPaymentsPage";
 import PendingStageOrdersPage from "./pages/PendingStageOrdersPage";
+import LeaveManagementPage from "./pages/LeaveManagementPage";
 import Login from "./pages/Login";
 import DemoIdeasPage from "./pages/DemoIdeasPage"; // TEMP demo page ideas (delete after client approves)
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -132,6 +133,11 @@ function AppContent({ darkMode, setDarkMode }) {
             <Route
               path="/console/role"
               element={canAccessConsole ? <RoleManagement /> : <Navigate to="/" replace />}
+            />
+
+            <Route
+              path="/lms"
+              element={<LeaveManagementPage />}
             />
 
             <Route

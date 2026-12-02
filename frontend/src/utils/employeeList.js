@@ -10,41 +10,24 @@ import { PROFILES, SALES_EMPLOYEE_NAMES } from "../context/AuthContext";
 export const getAllEmployeeNames = async (contextProfiles = null) => {
   const nameSet = new Set();
 
-  // 1. Add core profile names from context or fallback PROFILES
-  const sourceProfiles = contextProfiles || PROFILES;
-  Object.values(sourceProfiles || {}).forEach((p) => {
-    if (p?.name && typeof p.name === "string" && p.name.trim()) {
-      nameSet.add(p.name.trim());
-    }
-  });
-
-  // 2. Add all predefined sales team members
-  if (Array.isArray(SALES_EMPLOYEE_NAMES)) {
-    SALES_EMPLOYEE_NAMES.forEach((name) => {
-      if (name && typeof name === "string" && name.trim()) {
-        nameSet.add(name.trim());
-      }
-    });
-  }
-
-  // 3. Fetch any dynamic employees from the database
+  // Fetch employees strictly from the MongoDB database (/api/employees)
   try {
     const res = await api.get("/api/employees");
     if (res.data?.success && Array.isArray(res.data.data)) {
       res.data.data.forEach((emp) => {
-        const dName = emp.displayName || `${emp.firstName || ""} ${emp.lastName || ""}`.trim();
-        if (dName) {
+        const dName = emp.displayName || `${emp.firstName || ""} ${emp.lastName || ""}`.trim() || emp.name;
+        if (dName && typeof dName === "string" && dName.trim()) {
           nameSet.add(dName.trim());
         }
       });
+      return Array.from(nameSet).sort((a, b) => a.localeCompare(b));
     }
   } catch (err) {
-    // If API is temporarily offline, static profiles and sales roster remain available
     console.warn("Could not fetch /api/employees in getAllEmployeeNames:", err.message);
   }
 
-  // 4. Return sorted alphabetically
-  return Array.from(nameSet).sort((a, b) => a.localeCompare(b));
+  // Fallback only if API is unreachable
+  return getStaticEmployeeNames(contextProfiles);
 };
 
 /**

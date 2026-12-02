@@ -138,6 +138,13 @@ function Dashboard() {
     return "overview";
   });
   const [selectedEmployee, setSelectedEmployee] = useState(null);
+  const [empDetailTab, setEmpDetailTab] = useState("sale_value");
+  const [showSalesBreakdown, setShowSalesBreakdown] = useState(false);
+  const [empSubTab, setEmpSubTab] = useState("employees");
+  const [empLeaves, setEmpLeaves] = useState([]);
+  const [loadingEmpLeaves, setLoadingEmpLeaves] = useState(false);
+  const [empLeaveFilter, setEmpLeaveFilter] = useState("all");
+  const [reviewingEmpLeaveId, setReviewingEmpLeaveId] = useState(null);
   const [selectedOverviewEmployee, setSelectedOverviewEmployee] = useState(() => {
     try {
       const saved = sessionStorage.getItem("selected_overview_employee");
@@ -616,6 +623,16 @@ function Dashboard() {
       .catch((err) => {
         console.warn("Employees fetch failed, using default:", err.message);
       });
+
+    if (isAdmin) {
+      setLoadingEmpLeaves(true);
+      api.get("/api/leaves")
+        .then((res) => {
+          if (res.data?.success) setEmpLeaves(res.data.data || []);
+        })
+        .catch(() => {})
+        .finally(() => setLoadingEmpLeaves(false));
+    }
 
     const handleFocus = () => fetchLeads();
     window.addEventListener("focus", handleFocus);
@@ -1286,6 +1303,79 @@ function Dashboard() {
     };
   };
 
+  const isEmployeeOnLeaveToday = (emp) => {
+    if (!emp || !Array.isArray(empLeaves)) return false;
+    const now = new Date();
+    const todayYMD = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const eName = (emp.name || emp.displayName || "").toLowerCase().trim();
+    const eEmail = (emp.email || "").toLowerCase().trim();
+    return empLeaves.some((lv) => {
+      if (lv.status !== "Approved") return false;
+      const lvName = (lv.employeeName || "").toLowerCase().trim();
+      const lvEmail = (lv.employeeEmail || "").toLowerCase().trim();
+      const sameEmp = (eEmail && lvEmail && eEmail === lvEmail) || (eName && lvName === eName);
+      if (!sameEmp) return false;
+      if (Array.isArray(lv.dates) && lv.dates.includes(todayYMD)) return true;
+      return Boolean(lv.fromDate && lv.toDate && todayYMD >= lv.fromDate && todayYMD <= lv.toDate);
+    });
+  };
+
+  const selectedEmployeeStats = useMemo(() => {
+    if (!selectedEmployee) return null;
+    const sourceLeads = rawLeads && rawLeads.length > 0 ? rawLeads : leads || [];
+    const empLeads = sourceLeads.filter((l) => matchesOverviewEmployee(l, selectedEmployee.name));
+    const empOrders = empLeads.filter((l) => {
+      const isOrder = (l.query || "").toLowerCase().trim() === "order";
+      const isDraftFlag =
+        l.isDraft === true ||
+        (l.approvalStatus || "").toLowerCase().trim() === "draft" ||
+        (l.leadApproval?.status || "").toLowerCase().trim() === "draft";
+      return isOrder && !isDraftFlag;
+    });
+    const empPureLeads = empLeads.filter((l) => (l.query || "").toLowerCase().trim() !== "order");
+    const totalSaleValue = empOrders.reduce((s, o) => s + (Number(o.netAmount) || Number(o.totalAmount) || 0), 0);
+    const totalAdvance = empOrders.reduce((s, o) => s + (Number(o.advanceAmount) || 0), 0);
+    const duePendingOrders = empOrders
+      .map((o) => {
+        const net = Number(o.netAmount) || Number(o.totalAmount) || 0;
+        const adv = Number(o.advanceAmount) || 0;
+        const pending = o.pendingAmount !== undefined && o.pendingAmount !== "" ? Number(o.pendingAmount) || 0 : Math.max(0, net - adv);
+        return { ...o, computedPending: pending, computedNet: net };
+      })
+      .filter((o) => o.computedPending > 0);
+    const totalDuePending = duePendingOrders.reduce((s, o) => s + o.computedPending, 0);
+
+    const eName = (selectedEmployee.name || "").toLowerCase().trim();
+    const eEmail = (selectedEmployee.email || "").toLowerCase().trim();
+    const empLeavesList = (empLeaves || []).filter((lv) => {
+      const lvName = (lv.employeeName || "").toLowerCase().trim();
+      const lvEmail = (lv.employeeEmail || "").toLowerCase().trim();
+      return (eEmail && lvEmail && eEmail === lvEmail) || (eName && lvName === eName);
+    });
+    const approvedLeaves = empLeavesList.filter((lv) => lv.status === "Approved");
+    const totalApprovedDays = approvedLeaves.reduce((s, lv) => s + (Number(lv.totalDays) || 0), 0);
+    const normalApprovedDays = approvedLeaves.reduce((s, lv) => s + (Number(lv.normalDays) || 0), 0);
+    const paidApprovedDays = approvedLeaves.reduce((s, lv) => s + (Number(lv.paidDays) || 0), 0);
+    const conversionRate = empLeads.length > 0 ? Math.round((empOrders.length / empLeads.length) * 100) : 0;
+
+    return {
+      empLeads,
+      empOrders,
+      empPureLeads,
+      conversionRate,
+      totalSaleValue,
+      totalAdvance,
+      duePendingOrders,
+      totalDuePending,
+      empLeavesList,
+      approvedLeavesCount: approvedLeaves.length,
+      totalApprovedDays,
+      normalApprovedDays,
+      paidApprovedDays,
+      onLeaveToday: isEmployeeOnLeaveToday(selectedEmployee),
+    };
+  }, [selectedEmployee, rawLeads, leads, empLeaves]);
+
   // Real MongoDB Workforce Normalization
   const normalizedEmployees = useMemo(() => {
     return employeesList.map((emp, idx) => {
@@ -1736,7 +1826,7 @@ function Dashboard() {
             <span>Order Management</span>
           </button>
           {isAdmin && (
-            <button className={`tab ${activeTab === "employee" ? "active" : ""}`} onClick={() => setActiveTab("employee")}>
+            <button className={`tab ${activeTab === "employee" ? "active" : ""}`} onClick={() => { setActiveTab("employee"); setSelectedEmployee(null); }}>
               <Users size={18} />
               <span>Employee Management</span>
             </button>
@@ -1765,7 +1855,7 @@ function Dashboard() {
               <>
                 {activeTab === "overview" && "Overview"}
                 {activeTab === "case" && "Order Management"}
-                {activeTab === "employee" && isAdmin && "Employee Management"}
+                {activeTab === "employee" && isAdmin && (selectedEmployee ? selectedEmployee.name : "Employee Management")}
                 {(activeTab === "inventory" || activeTab === "leave") && "Inventory Management"}
                 {activeTab === "delivery" && "Delivery"}
                 {activeTab === "compliance" && "Compliance"}
@@ -2137,7 +2227,7 @@ function Dashboard() {
           </div>
         )}
 
-        {activeTab === "employee" && isAdmin && (
+        {activeTab === "employee" && isAdmin && !selectedEmployee && (
           <div className="emp-header-search-wrap">
             <div className="emp-search-input-box">
               <Search size={16} className="emp-search-icon" />
@@ -3623,8 +3713,556 @@ function Dashboard() {
         </div>
       )}
 
-      {activeTab === "employee" && isAdmin && (
+      {activeTab === "employee" && isAdmin && selectedEmployee && (
         <div className="dashboard-content">
+          <div style={{ marginBottom: "16px" }}>
+            <button
+              type="button"
+              onClick={() => setSelectedEmployee(null)}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "8px 14px",
+                borderRadius: "10px",
+                border: "1px solid #cbd5e1",
+                background: "#fff",
+                color: "#334155",
+                fontSize: "13px",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <ChevronLeft size={16} /> Back to Employee Management
+            </button>
+          </div>
+
+          <div
+            style={{
+              background: "#fff",
+              border: "1px solid #e2e8f0",
+              borderRadius: "14px",
+              padding: "20px",
+              marginBottom: "18px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: "16px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+              <div
+                style={{
+                  width: "54px",
+                  height: "54px",
+                  borderRadius: "50%",
+                  background: selectedEmployee.avatarBg,
+                  color: "#0f172a",
+                  fontWeight: 800,
+                  fontSize: "18px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                {selectedEmployee.initials}
+              </div>
+              <div>
+                <h2 style={{ margin: 0, fontSize: "20px", fontWeight: 800, color: "#0f172a" }}>
+                  {selectedEmployee.name}
+                </h2>
+                <div style={{ fontSize: "13.5px", color: "#475569", marginTop: "3px" }}>
+                  {selectedEmployee.role} • {selectedEmployee.department}
+                  {selectedEmployee.employeeId ? ` • ID: ${selectedEmployee.employeeId}` : ""}
+                </div>
+                <div style={{ fontSize: "13px", color: "#64748b", marginTop: "2px" }}>
+                  {selectedEmployee.email || "—"}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              <span
+                style={{
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  padding: "5px 12px",
+                  borderRadius: "20px",
+                  background: (selectedEmployee.accountStatus || (selectedEmployee.isInactive ? "Inactive" : "Active")).toLowerCase() === "active" ? "#d1fae5" : "#fee2e2",
+                  color: (selectedEmployee.accountStatus || (selectedEmployee.isInactive ? "Inactive" : "Active")).toLowerCase() === "active" ? "#065f46" : "#b91c1c",
+                }}
+              >
+                {selectedEmployee.accountStatus || (selectedEmployee.isInactive ? "Inactive" : "Active")}
+              </span>
+              {(() => {
+                const onLeave = isEmployeeOnLeaveToday(selectedEmployee);
+                return (
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      padding: "5px 12px",
+                      borderRadius: "20px",
+                      background: onLeave ? "#dcfce7" : "#f1f5f9",
+                      color: onLeave ? "#15803d" : "#64748b",
+                      border: onLeave ? "1px solid #86efac" : "1px solid #e2e8f0",
+                    }}
+                  >
+                    {onLeave ? <CheckCircle2 size={14} color="#16a34a" /> : null}
+                    On Leave: {onLeave ? "Yes" : "No"}
+                  </span>
+                );
+              })()}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "18px" }}>
+            {[
+              { key: "sale_value", label: "Sales" },
+              { key: "leads_given", label: "Total Lead Given" },
+              { key: "due_pending", label: "Due Pending" },
+              { key: "attendance", label: "Attendance" },
+            ].map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setEmpDetailTab(t.key)}
+                style={{
+                  padding: "9px 18px",
+                  borderRadius: "10px",
+                  fontSize: "13.5px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  border: empDetailTab === t.key ? "2px solid #2563eb" : "1px solid #cbd5e1",
+                  background: empDetailTab === t.key ? "#eff6ff" : "#fff",
+                  color: empDetailTab === t.key ? "#2563eb" : "#475569",
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: "14px", padding: "20px" }}>
+            {empDetailTab === "sale_value" && selectedEmployeeStats && (
+              <div>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setShowSalesBreakdown((prev) => !prev)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") setShowSalesBreakdown((prev) => !prev);
+                  }}
+                  style={{
+                    cursor: "pointer",
+                    padding: "16px 18px",
+                    borderRadius: "12px",
+                    background: "#f8fafc",
+                    border: showSalesBreakdown ? "2px solid #2563eb" : "1px solid #e2e8f0",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: "12px",
+                    marginBottom: showSalesBreakdown ? "16px" : "0",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "12px", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.4px" }}>
+                      Total Sales (Submitted Orders)
+                    </div>
+                    <div style={{ fontSize: "26px", fontWeight: 800, color: "#0f172a", marginTop: "4px" }}>
+                      ₹{selectedEmployeeStats.totalSaleValue.toLocaleString("en-IN")}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <div style={{ fontSize: "15px", fontWeight: 800, color: "#2563eb" }}>
+                      {selectedEmployeeStats.empOrders.length} {selectedEmployeeStats.empOrders.length === 1 ? "Order" : "Orders"}
+                    </div>
+                    <div style={{ fontSize: "12px", fontWeight: 600, color: "#475569", marginTop: "2px" }}>
+                      {showSalesBreakdown ? "Hide order-wise list ▲" : "Click to view order-wise sales ▼"}
+                    </div>
+                  </div>
+                </div>
+
+                {showSalesBreakdown && (
+                  <div style={{ border: "1px solid #e2e8f0", borderRadius: "12px", overflow: "hidden" }}>
+                    <div
+                      style={{
+                        padding: "10px 14px",
+                        background: "#eff6ff",
+                        borderBottom: "1px solid #dbeafe",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        fontSize: "13px",
+                        fontWeight: 700,
+                        color: "#1e40af",
+                      }}
+                    >
+                      <span>Total Submitted Orders: {selectedEmployeeStats.empOrders.length}</span>
+                      <span>Total Sale: ₹{selectedEmployeeStats.totalSaleValue.toLocaleString("en-IN")}</span>
+                    </div>
+
+                    {selectedEmployeeStats.empOrders.length === 0 ? (
+                      <p style={{ fontSize: "13px", color: "#64748b", margin: 0, padding: "16px" }}>
+                        No submitted orders yet. Draft/unsubmitted orders are not counted.
+                      </p>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column" }}>
+                        {selectedEmployeeStats.empOrders.map((o, idx) => {
+                          const saleAmt = Number(o.netAmount) || Number(o.totalAmount) || 0;
+                          return (
+                            <div
+                              key={o._id || o.orderId || idx}
+                              style={{
+                                padding: "10px 14px",
+                                borderBottom: "1px solid #f1f5f9",
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                fontSize: "13px",
+                              }}
+                            >
+                              <div>
+                                <span style={{ fontWeight: 700, color: "#64748b", marginRight: "8px" }}>{idx + 1}.</span>
+                                <strong>{o.orderId || `ORD-${idx + 1}`}</strong>
+                                <span style={{ color: "#475569" }}> • {o.clientName || o.companyName || "Client"}</span>
+                              </div>
+                              <strong style={{ color: "#059669" }}>₹{saleAmt.toLocaleString("en-IN")}</strong>
+                            </div>
+                          );
+                        })}
+                        <div
+                          style={{
+                            padding: "12px 14px",
+                            background: "#f8fafc",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            fontSize: "13.5px",
+                            fontWeight: 800,
+                            color: "#0f172a",
+                          }}
+                        >
+                          <span>Total ({selectedEmployeeStats.empOrders.length} Orders)</span>
+                          <span style={{ color: "#059669" }}>₹{selectedEmployeeStats.totalSaleValue.toLocaleString("en-IN")}</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {empDetailTab === "leads_given" && selectedEmployeeStats && (
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "14px" }}>
+                  <div className="sp-main-metric" style={{ marginBottom: 0 }}>
+                    <span className="sp-metric-number">{selectedEmployeeStats.empLeads.length}</span>
+                    <span className="sp-metric-unit">Total Lead Given ({selectedEmployeeStats.empPureLeads.length} Leads • {selectedEmployeeStats.empOrders.length} Converted to Order)</span>
+                  </div>
+                  <div
+                    style={{
+                      padding: "10px 16px",
+                      borderRadius: "10px",
+                      background: "#eff6ff",
+                      border: "1px solid #bfdbfe",
+                      textAlign: "right",
+                    }}
+                  >
+                    <div style={{ fontSize: "11px", fontWeight: 700, color: "#1e40af", textTransform: "uppercase", letterSpacing: "0.4px" }}>
+                      Conversion Ratio
+                    </div>
+                    <div style={{ fontSize: "20px", fontWeight: 800, color: "#2563eb" }}>
+                      {selectedEmployeeStats.conversionRate}%
+                    </div>
+                    <div style={{ fontSize: "11.5px", color: "#475569" }}>
+                      {selectedEmployeeStats.empOrders.length} of {selectedEmployeeStats.empLeads.length} converted
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                  {selectedEmployeeStats.empLeads.length === 0 ? (
+                    <p style={{ fontSize: "13px", color: "#64748b", margin: 0 }}>No leads given yet.</p>
+                  ) : (
+                    selectedEmployeeStats.empLeads.map((l) => (
+                      <div key={l._id || l.orderId} style={{ padding: "10px 14px", borderRadius: "10px", background: "#f8fafc", border: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", fontSize: "13px" }}>
+                        <div>
+                          <strong>{l.orderId || "LEAD"}</strong> • {l.clientName || l.companyName || "Client"}
+                        </div>
+                        <span style={{ fontSize: "11.5px", fontWeight: 700, color: "#2563eb" }}>
+                          {(l.query || "lead").toUpperCase()}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {empDetailTab === "due_pending" && selectedEmployeeStats && (
+              <div>
+                <div className="sp-main-metric" style={{ marginBottom: "14px" }}>
+                  <span className="sp-metric-number deduction-alert">₹{selectedEmployeeStats.totalDuePending.toLocaleString("en-IN")}</span>
+                  <span className="sp-metric-unit">Due Pending ({selectedEmployeeStats.duePendingOrders.length} orders)</span>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                  {selectedEmployeeStats.duePendingOrders.length === 0 ? (
+                    <p style={{ fontSize: "13px", color: "#059669", margin: 0, fontWeight: 600 }}>No pending dues.</p>
+                  ) : (
+                    selectedEmployeeStats.duePendingOrders.map((o) => (
+                      <div key={o._id || o.orderId} style={{ padding: "10px 14px", borderRadius: "10px", background: "#fef2f2", border: "1px solid #fecaca", display: "flex", justifyContent: "space-between", fontSize: "13px" }}>
+                        <div>
+                          <strong>{o.orderId || "ORD"}</strong> • {o.clientName || o.companyName || "Client"}
+                        </div>
+                        <strong style={{ color: "#dc2626" }}>₹{o.computedPending.toLocaleString("en-IN")}</strong>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {empDetailTab === "attendance" && selectedEmployeeStats && (
+              <div>
+                <div className="sp-main-metric" style={{ marginBottom: "14px" }}>
+                  <span className="sp-metric-number">{selectedEmployeeStats.totalApprovedDays}</span>
+                  <span className="sp-metric-unit">Approved Leave Days (On Leave Today: {selectedEmployeeStats.onLeaveToday ? "Yes" : "No"})</span>
+                </div>
+                <div className="sp-mini-stats-grid" style={{ marginBottom: "16px" }}>
+                  <div className="sp-mini-stat">
+                    <span className="stat-label">Leaves Taken</span>
+                    <span className="stat-val highlight">{selectedEmployeeStats.approvedLeavesCount} ({selectedEmployeeStats.totalApprovedDays} Days)</span>
+                  </div>
+                  <div className="sp-mini-stat">
+                    <span className="stat-label">Normal Leave</span>
+                    <span className="stat-val">{selectedEmployeeStats.normalApprovedDays} Days</span>
+                  </div>
+                  <div className="sp-mini-stat">
+                    <span className="stat-label">Paid Leave</span>
+                    <span className="stat-val">{selectedEmployeeStats.paidApprovedDays} Days</span>
+                  </div>
+                  <div className="sp-mini-stat">
+                    <span className="stat-label">Total Requests</span>
+                    <span className="stat-val">{selectedEmployeeStats.empLeavesList.length}</span>
+                  </div>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                  {selectedEmployeeStats.empLeavesList.length === 0 ? (
+                    <p style={{ fontSize: "13px", color: "#64748b", margin: 0 }}>No leave records found.</p>
+                  ) : (
+                    selectedEmployeeStats.empLeavesList.map((lv) => (
+                      <div key={lv._id} style={{ padding: "10px 14px", borderRadius: "10px", background: "#f8fafc", border: "1px solid #e2e8f0", fontSize: "12.5px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
+                          <span>{lv.fromDate}{lv.toDate && lv.toDate !== lv.fromDate ? ` – ${lv.toDate}` : ""} ({lv.totalDays}d)</span>
+                          <span style={{ color: lv.status === "Approved" ? "#059669" : lv.status === "Rejected" ? "#dc2626" : "#d97706" }}>{lv.status}</span>
+                        </div>
+                        {lv.reviewedBy ? (
+                          <div style={{ color: "#64748b", marginTop: "3px" }}>Reviewed by {lv.reviewedBy}</div>
+                        ) : null}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === "employee" && isAdmin && !selectedEmployee && (
+        <div className="dashboard-content">
+          {/* Sub-Tabs inside CEO Employee Management: Employees | Leave Management */}
+          <div style={{ display: "flex", gap: "10px", marginBottom: "16px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => setEmpSubTab("employees")}
+              style={{
+                padding: "8px 18px",
+                borderRadius: "10px",
+                fontSize: "13.5px",
+                fontWeight: 700,
+                cursor: "pointer",
+                border: empSubTab === "employees" ? "2px solid #2563eb" : "1px solid #cbd5e1",
+                background: empSubTab === "employees" ? "#eff6ff" : "#fff",
+                color: empSubTab === "employees" ? "#2563eb" : "#475569",
+              }}
+            >
+              Employees ({normalizedEmployees.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEmpSubTab("leave_management");
+                setLoadingEmpLeaves(true);
+                api.get("/api/leaves")
+                  .then((res) => { if (res.data?.success) setEmpLeaves(res.data.data || []); })
+                  .catch(() => {})
+                  .finally(() => setLoadingEmpLeaves(false));
+              }}
+              style={{
+                padding: "8px 18px",
+                borderRadius: "10px",
+                fontSize: "13.5px",
+                fontWeight: 700,
+                cursor: "pointer",
+                border: empSubTab === "leave_management" ? "2px solid #2563eb" : "1px solid #cbd5e1",
+                background: empSubTab === "leave_management" ? "#eff6ff" : "#fff",
+                color: empSubTab === "leave_management" ? "#2563eb" : "#475569",
+              }}
+            >
+              Leave Management ({empLeaves.filter((l) => l.status === "Pending").length} Pending)
+            </button>
+          </div>
+
+          {empSubTab === "leave_management" ? (
+            <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: "14px", padding: "20px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+                <h2 style={{ margin: 0, fontSize: "18px", fontWeight: 700, color: "#0f172a" }}>Employee Leave Requests</h2>
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  {["all", "Pending", "Approved", "Rejected"].map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setEmpLeaveFilter(st)}
+                      style={{
+                        padding: "6px 14px",
+                        borderRadius: "20px",
+                        fontSize: "12.5px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        border: empLeaveFilter === st ? "2px solid #2563eb" : "1px solid #e2e8f0",
+                        background: empLeaveFilter === st ? "#eff6ff" : "#fff",
+                        color: empLeaveFilter === st ? "#2563eb" : "#64748b",
+                      }}
+                    >
+                      {st === "all" ? `All (${empLeaves.length})` : st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {loadingEmpLeaves ? (
+                <p style={{ color: "#64748b", fontSize: "13px" }}>Loading leave requests...</p>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                  {empLeaves
+                    .filter((l) => empLeaveFilter === "all" || l.status === empLeaveFilter)
+                    .map((lv) => (
+                      <div
+                        key={lv._id}
+                        style={{
+                          border: "1px solid #e2e8f0",
+                          borderRadius: "10px",
+                          padding: "14px 18px",
+                          background: "#f8fafc",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          gap: "12px",
+                        }}
+                      >
+                        <div style={{ flex: "1 1 300px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                            <strong style={{ fontSize: "15px", color: "#0f172a" }}>{lv.employeeName}</strong>
+                            <span style={{ fontSize: "12px", color: "#64748b" }}>{lv.jobTitle || lv.department || "Employee"}</span>
+                            <span
+                              style={{
+                                fontSize: "11.5px",
+                                fontWeight: 700,
+                                padding: "2px 9px",
+                                borderRadius: "20px",
+                                background: lv.status === "Approved" ? "#d1fae5" : lv.status === "Rejected" ? "#fee2e2" : "#fef3c7",
+                                color: lv.status === "Approved" ? "#065f46" : lv.status === "Rejected" ? "#b91c1c" : "#b45309",
+                              }}
+                            >
+                              {lv.status}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: "13px", color: "#334155", marginTop: "6px" }}>
+                            Dates: <strong>{lv.fromDate}</strong>
+                            {lv.toDate && lv.toDate !== lv.fromDate ? <> to <strong>{lv.toDate}</strong></> : null}
+                            {" "}({lv.totalDays}d) • {lv.leaveType} • Normal: <strong>{lv.normalDays}d</strong> • Paid: <strong>{lv.paidDays}d</strong>
+                          </div>
+                          {lv.reason ? (
+                            <div style={{ fontSize: "12.5px", color: "#64748b", marginTop: "4px" }}>Reason: {lv.reason}</div>
+                          ) : null}
+                          {lv.reviewedBy && lv.reviewedAt ? (
+                            <div style={{ fontSize: "12px", fontWeight: 600, color: lv.status === "Approved" ? "#047857" : "#b91c1c", marginTop: "6px" }}>
+                              Leave {lv.status.toLowerCase()} by {lv.reviewedBy} • {new Date(lv.reviewedAt).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                            </div>
+                          ) : null}
+                        </div>
+
+                        {lv.status === "Pending" && (
+                          <div style={{ display: "flex", gap: "8px" }}>
+                            <button
+                              type="button"
+                              disabled={reviewingEmpLeaveId === lv._id}
+                              onClick={async () => {
+                                setReviewingEmpLeaveId(lv._id);
+                                try {
+                                  const res = await api.patch(`/api/leaves/${lv._id}/review`, {
+                                    status: "Rejected",
+                                    reviewedBy: currentUser?.name || "CEO",
+                                    reviewedByRole: currentUser?.role || "CEO",
+                                  });
+                                  if (res.data?.success && res.data.data) {
+                                    setEmpLeaves((prev) => prev.map((x) => (x._id === lv._id ? res.data.data : x)));
+                                  }
+                                } catch (e) {
+                                  alert(e.response?.data?.message || "Failed to reject leave.");
+                                } finally {
+                                  setReviewingEmpLeaveId(null);
+                                }
+                              }}
+                              style={{ padding: "8px 16px", borderRadius: "8px", border: "1px solid #fecaca", background: "#fef2f2", color: "#dc2626", fontWeight: 700, fontSize: "13px", cursor: "pointer" }}
+                            >
+                              Reject
+                            </button>
+                            <button
+                              type="button"
+                              disabled={reviewingEmpLeaveId === lv._id}
+                              onClick={async () => {
+                                setReviewingEmpLeaveId(lv._id);
+                                try {
+                                  const res = await api.patch(`/api/leaves/${lv._id}/review`, {
+                                    status: "Approved",
+                                    reviewedBy: currentUser?.name || "CEO",
+                                    reviewedByRole: currentUser?.role || "CEO",
+                                  });
+                                  if (res.data?.success && res.data.data) {
+                                    setEmpLeaves((prev) => prev.map((x) => (x._id === lv._id ? res.data.data : x)));
+                                  }
+                                } catch (e) {
+                                  alert(e.response?.data?.message || "Failed to approve leave.");
+                                } finally {
+                                  setReviewingEmpLeaveId(null);
+                                }
+                              }}
+                              style={{ padding: "8px 16px", borderRadius: "8px", border: "none", background: "#059669", color: "#fff", fontWeight: 700, fontSize: "13px", cursor: "pointer" }}
+                            >
+                              {reviewingEmpLeaveId === lv._id ? "Saving..." : "Approve"}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  {empLeaves.filter((l) => empLeaveFilter === "all" || l.status === empLeaveFilter).length === 0 && (
+                    <p style={{ color: "#64748b", textAlign: "center", padding: "20px 0" }}>No leave requests found.</p>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+          <>
           <div className="emp-grid-toolbar">
             <span className="emp-results-count">
               Showing <strong>{filteredEmployeeCards.length}</strong> of {normalizedEmployees.length} employees
@@ -3663,247 +4301,99 @@ function Dashboard() {
               </button>
             </div>
           ) : (
-            <div className="employee-cards-grid">
-              {filteredEmployeeCards.map((emp) => (
-                <div key={emp.id} className="employee-card square-card">
-                  <div className="emp-card-top">
-                    <div className="emp-avatar" style={{ backgroundColor: emp.avatarBg }}>
-                      {emp.initials}
-                      <span className={`emp-status ${emp.status}`}></span>
-                    </div>
-                    <h3 className="emp-name" title={emp.name}>{emp.name}</h3>
-                    <p className="emp-role" title={emp.role}>{emp.role}</p>
-                    <div className="emp-badges-row">
-                      <span className="emp-badge">{emp.department}</span>
-                      {emp.isInactive && (
-                        <span className="emp-badge inactive-badge">Inactive</span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="emp-dummy-summary">
-                    <div className="dummy-metric-pill" title="Total Leave Taken (Dummy Info)">
-                      <span className="metric-label">Leaves:</span>
-                      <span className="metric-val">{emp.dummy?.totalLeavesTaken ?? 0}d</span>
-                    </div>
-                    <div className="dummy-metric-pill" title="Salary Deduction (Dummy Info)">
-                      <span className="metric-label">Ded:</span>
-                      <span className={`metric-val ${emp.dummy?.salaryDeduction > 0 ? "ded-active" : "ded-zero"}`}>
-                        {emp.dummy?.salaryDeduction > 0 ? `₹${emp.dummy.salaryDeduction.toLocaleString()}` : "₹0"}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="emp-actions">
-                    <button
-                      type="button"
-                      className="btn-profile"
-                      onClick={() => setSelectedEmployee(emp)}
-                    >
-                      Profile
-                    </button>
-                  </div>
-                </div>
-              ))}
+            <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: "12px", overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", minWidth: "760px" }}>
+                <thead>
+                  <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
+                    <th style={{ textAlign: "left", padding: "12px 14px", fontSize: "12.5px", fontWeight: 700, color: "#475569" }}>Name</th>
+                    <th style={{ textAlign: "left", padding: "12px 14px", fontSize: "12.5px", fontWeight: 700, color: "#475569" }}>Department</th>
+                    <th style={{ textAlign: "left", padding: "12px 14px", fontSize: "12.5px", fontWeight: 700, color: "#475569" }}>Job Title</th>
+                    <th style={{ textAlign: "left", padding: "12px 14px", fontSize: "12.5px", fontWeight: 700, color: "#475569" }}>Account Status</th>
+                    <th style={{ textAlign: "left", padding: "12px 14px", fontSize: "12.5px", fontWeight: 700, color: "#475569" }}>Email ID</th>
+                    <th style={{ textAlign: "center", padding: "12px 14px", fontSize: "12.5px", fontWeight: 700, color: "#475569" }}>On Leave</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredEmployeeCards.map((emp) => {
+                    const onLeave = isEmployeeOnLeaveToday(emp);
+                    const acctStatus = emp.accountStatus || (emp.isInactive ? "Inactive" : "Active");
+                    return (
+                      <tr
+                        key={emp.id}
+                        onClick={() => {
+                          setSelectedEmployee(emp);
+                          setEmpDetailTab("sale_value");
+                          setShowSalesBreakdown(false);
+                        }}
+                        style={{ borderBottom: "1px solid #f1f5f9", cursor: "pointer" }}
+                        title="Click to view Sale Value, Leads, Due Pending & Attendance"
+                      >
+                        <td style={{ padding: "12px 14px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                            <div
+                              style={{
+                                width: "32px",
+                                height: "32px",
+                                borderRadius: "50%",
+                                background: emp.avatarBg,
+                                color: "#0f172a",
+                                fontWeight: 700,
+                                fontSize: "12px",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                flexShrink: 0,
+                              }}
+                            >
+                              {emp.initials}
+                            </div>
+                            <span style={{ fontWeight: 700, fontSize: "13.5px", color: "#0f172a" }}>{emp.name}</span>
+                          </div>
+                        </td>
+                        <td style={{ padding: "12px 14px", fontSize: "13px", color: "#334155" }}>{emp.department}</td>
+                        <td style={{ padding: "12px 14px", fontSize: "13px", color: "#334155" }}>{emp.role}</td>
+                        <td style={{ padding: "12px 14px" }}>
+                          <span
+                            style={{
+                              fontSize: "11.5px",
+                              fontWeight: 700,
+                              padding: "3px 9px",
+                              borderRadius: "20px",
+                              background: acctStatus.toLowerCase() === "active" ? "#d1fae5" : "#fee2e2",
+                              color: acctStatus.toLowerCase() === "active" ? "#065f46" : "#b91c1c",
+                            }}
+                          >
+                            {acctStatus}
+                          </span>
+                        </td>
+                        <td style={{ padding: "12px 14px", fontSize: "13px", color: "#64748b" }}>{emp.email || "—"}</td>
+                        <td style={{ padding: "12px 14px", textAlign: "center" }}>
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "5px",
+                              fontSize: "11.5px",
+                              fontWeight: 700,
+                              padding: "3px 10px",
+                              borderRadius: "20px",
+                              background: onLeave ? "#dcfce7" : "#f1f5f9",
+                              color: onLeave ? "#15803d" : "#64748b",
+                              border: onLeave ? "1px solid #86efac" : "1px solid #e2e8f0",
+                            }}
+                          >
+                            {onLeave ? <CheckCircle2 size={13} color="#16a34a" /> : null}
+                            {onLeave ? "Yes" : "No"}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
-        </div>
-      )}
-
-      {/* Side Panel Overlay */}
-      {activeTab === "employee" && isAdmin && (
-        <div
-          className={`side-panel-overlay ${selectedEmployee ? "open" : ""}`}
-          onClick={() => setSelectedEmployee(null)}
-        ></div>
-      )}
-
-      {/* Side Panel */}
-      {activeTab === "employee" && isAdmin && (
-        <div className={`side-panel ${selectedEmployee ? "open" : ""}`}>
-          {selectedEmployee && (
-            <div className="side-panel-content">
-              <button
-                className="close-panel-btn"
-                onClick={() => setSelectedEmployee(null)}
-                title="Close"
-              >
-                <X size={20} />
-              </button>
-
-              <div className="sp-header">
-                <div
-                  className="sp-avatar"
-                  style={{ backgroundColor: selectedEmployee.avatarBg }}
-                >
-                  {selectedEmployee.initials}
-                </div>
-                <h2>{selectedEmployee.name}</h2>
-                <p>{selectedEmployee.role}</p>
-
-                <div className="sp-meta">
-                  <span>
-                    <Users size={14} /> {selectedEmployee.department}
-                  </span>
-                  <span className="sp-online-status">
-                    <span className={`sp-dot ${selectedEmployee.status}`}></span>
-                    {selectedEmployee.status === "online"
-                      ? "Active"
-                      : selectedEmployee.status === "inactive"
-                      ? "Inactive"
-                      : "Away"}
-                  </span>
-                </div>
-              </div>
-
-              {/* Attendance & Leaves Section */}
-              <div className="sp-detail-card">
-                <div className="sp-detail-card-header">
-                  <div className="sp-card-icon leave-icon">
-                    <Calendar size={18} />
-                  </div>
-                  <div>
-                    <h4>Attendance & Leaves</h4>
-                    <span className="dummy-tag">Dummy Info</span>
-                  </div>
-                </div>
-                <div className="sp-main-metric">
-                  <span className="sp-metric-number">
-                    {selectedEmployee.dummy?.totalLeavesTaken ?? 3}
-                  </span>
-                  <span className="sp-metric-unit">Days Taken</span>
-                </div>
-                <div className="sp-leave-quota-bar">
-                  <div className="quota-header">
-                    <span>Leave Quota Used</span>
-                    <span>
-                      {selectedEmployee.dummy?.totalLeavesTaken ?? 3} /{" "}
-                      {selectedEmployee.dummy?.annualLeaveAllowance ?? 18} Days
-                    </span>
-                  </div>
-                  <div className="quota-bar-bg">
-                    <div
-                      className="quota-bar-fill"
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          (((selectedEmployee.dummy?.totalLeavesTaken ?? 3) /
-                            (selectedEmployee.dummy?.annualLeaveAllowance ?? 18)) *
-                            100)
-                        )}%`,
-                      }}
-                    ></div>
-                  </div>
-                </div>
-                <div className="sp-mini-stats-grid">
-                  <div className="sp-mini-stat">
-                    <span className="stat-label">Sick Leaves</span>
-                    <span className="stat-val">
-                      {selectedEmployee.dummy?.sickLeaves ?? 1} Days
-                    </span>
-                  </div>
-                  <div className="sp-mini-stat">
-                    <span className="stat-label">Casual Leaves</span>
-                    <span className="stat-val">
-                      {selectedEmployee.dummy?.casualLeaves ?? 2} Days
-                    </span>
-                  </div>
-                  <div className="sp-mini-stat">
-                    <span className="stat-label">Remaining</span>
-                    <span className="stat-val highlight">
-                      {selectedEmployee.dummy?.remainingLeaves ?? 15} Days
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Salary & Payroll Deduction Section */}
-              <div className="sp-detail-card">
-                <div className="sp-detail-card-header">
-                  <div className="sp-card-icon salary-icon">
-                    <IndianRupee size={18} />
-                  </div>
-                  <div>
-                    <h4>Salary & Deductions</h4>
-                    <span className="dummy-tag">Dummy Info</span>
-                  </div>
-                </div>
-                <div className="sp-main-metric">
-                  <span
-                    className={`sp-metric-number ${
-                      (selectedEmployee.dummy?.salaryDeduction ?? 0) > 0
-                        ? "deduction-alert"
-                        : "deduction-clean"
-                    }`}
-                  >
-                    ₹
-                    {(
-                      selectedEmployee.dummy?.salaryDeduction ?? 0
-                    ).toLocaleString()}
-                  </span>
-                  <span className="sp-metric-unit">Total Deduction</span>
-                </div>
-                <p className="sp-deduction-reason">
-                  <strong>Status: </strong>
-                  {selectedEmployee.dummy?.deductionReason ||
-                    "Within paid leave allowance"}
-                </p>
-                <div className="sp-mini-stats-grid">
-                  <div className="sp-mini-stat">
-                    <span className="stat-label">Base Salary</span>
-                    <span className="stat-val">
-                      ₹
-                      {(
-                        selectedEmployee.dummy?.baseSalary ?? 40000
-                      ).toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="sp-mini-stat">
-                    <span className="stat-label">Net Payable</span>
-                    <span className="stat-val highlight">
-                      ₹
-                      {(
-                        selectedEmployee.dummy?.netSalary ?? 40000
-                      ).toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Profile Meta Section */}
-              <div className="sp-info-list">
-                {selectedEmployee.employeeId && (
-                  <div className="sp-info-row">
-                    <span className="info-key">Employee ID:</span>
-                    <span className="info-val">{selectedEmployee.employeeId}</span>
-                  </div>
-                )}
-                {selectedEmployee.email && (
-                  <div className="sp-info-row">
-                    <span className="info-key">Email:</span>
-                    <span className="info-val">{selectedEmployee.email}</span>
-                  </div>
-                )}
-                {selectedEmployee.shiftStartTime && selectedEmployee.shiftEndTime && (
-                  <div className="sp-info-row">
-                    <span className="info-key">Shift Hours:</span>
-                    <span className="info-val">
-                      {selectedEmployee.shiftStartTime} - {selectedEmployee.shiftEndTime}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div className="sp-actions">
-                <button
-                  type="button"
-                  className="btn-profile-close"
-                  onClick={() => setSelectedEmployee(null)}
-                >
-                  Close Profile
-                </button>
-              </div>
-            </div>
+          </>
           )}
         </div>
       )}

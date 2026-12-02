@@ -10,9 +10,8 @@ const initialForm = {
   displayName: "",
   firstName: "",
   lastName: "",
-  userPrincipalName: "",
+  dateOfBirth: "",
   userType: "Member",
-  authorizationInfo: "",
   accountStatus: "Active",
   usageLocation: "",
   // Job Information
@@ -24,7 +23,6 @@ const initialForm = {
   hireDate: "",
   officeLocation: "",
   manager: "",
-  sponsors: "",
   shiftStartTime: "08:00",
   shiftEndTime: "20:00",
   // Personal Information
@@ -37,11 +35,6 @@ const initialForm = {
   mobilePhone: "",
   email: "",
   otherEmails: "",
-  faxNumber: "",
-  mailNickname: "",
-  // Parental Controls
-  ageGroup: "Adult",
-  consentForMinor: "No",
 };
 
 const avatarColors = ["0f172a", "1e293b", "334155", "eab308", "64748b", "f43f5e", "059669", "2563eb"];
@@ -77,12 +70,10 @@ const isTraining = (e) => {
   return s === "probation" || s === "training" || t === "intern";
 };
 
-const isVerification = (e) => {
-  return !isOffboarded(e) && !isTraining(e) && (!e.email || !e.email.includes("@"));
-};
+const isVerification = () => false;
 
 const isCompleted = (e) => {
-  return !isOffboarded(e) && !isTraining(e) && !isVerification(e);
+  return !isOffboarded(e) && !isTraining(e);
 };
 
 const isHandover = (e) => isOffboarded(e) && (e.authorizationInfo || "").toLowerCase().includes("handover");
@@ -250,8 +241,8 @@ function AllEmployees() {
                   <input type="text" name="lastName" value={form.lastName} onChange={handleChange} />
                 </div>
                 <div className="form-group">
-                  <label>User Principal Name</label>
-                  <input type="text" name="userPrincipalName" value={form.userPrincipalName} onChange={handleChange} />
+                  <label>Date of Birth</label>
+                  <input type="date" name="dateOfBirth" value={form.dateOfBirth} onChange={handleChange} />
                 </div>
                 <div className="form-group">
                   <label>User Type</label>
@@ -259,10 +250,6 @@ function AllEmployees() {
                     <option>Member</option>
                     <option>Guest</option>
                   </select>
-                </div>
-                <div className="form-group">
-                  <label>Authorization Info</label>
-                  <input type="text" name="authorizationInfo" value={form.authorizationInfo} onChange={handleChange} />
                 </div>
                 <div className="form-group">
                   <label>Account Status *</label>
@@ -337,10 +324,6 @@ function AllEmployees() {
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Sponsors</label>
-                  <input type="text" name="sponsors" value={form.sponsors} onChange={handleChange} />
-                </div>
-                <div className="form-group">
                   <label>Shift Start Time</label>
                   <input type="time" name="shiftStartTime" value={form.shiftStartTime} onChange={handleChange} />
                 </div>
@@ -393,35 +376,6 @@ function AllEmployees() {
                 <div className="form-group">
                   <label>Other Emails</label>
                   <input type="email" name="otherEmails" value={form.otherEmails} onChange={handleChange} placeholder="e.g. personal@email.com" />
-                </div>
-                <div className="form-group">
-                  <label>Fax Number</label>
-                  <input type="text" name="faxNumber" value={form.faxNumber} onChange={handleChange} placeholder="e.g. +61 3 9000 0001" />
-                </div>
-                <div className="form-group">
-                  <label>Mail Nickname</label>
-                  <input type="text" name="mailNickname" value={form.mailNickname} onChange={handleChange} placeholder="e.g. sumitk" />
-                </div>
-              </div>
-            </div>
-
-            {/* Parental Controls Section */}
-            <div className="form-section" style={{ marginBottom: 0 }}>
-              <div className="form-section-title">Parental Controls</div>
-              <div className="form-grid">
-                <div className="form-group">
-                  <label>Age Group</label>
-                  <select name="ageGroup" value={form.ageGroup} onChange={handleChange}>
-                    <option>Adult</option>
-                    <option>Minor</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Consent Provided for Minor</label>
-                  <select name="consentForMinor" value={form.consentForMinor} onChange={handleChange}>
-                    <option>No</option>
-                    <option>Yes</option>
-                  </select>
                 </div>
               </div>
             </div>
@@ -580,22 +534,6 @@ function AllEmployees() {
                   Completed ({completedCount})
                 </button>
                 <button
-                  onClick={() => setSearchParams({ filter: 'verification' })}
-                  style={{
-                    padding: '6px 14px',
-                    borderRadius: '20px',
-                    fontSize: '13px',
-                    fontWeight: '600',
-                    cursor: 'pointer',
-                    border: currentFilter === 'verification' ? '2px solid #10b981' : '1px solid #e2e8f0',
-                    background: currentFilter === 'verification' ? '#d1fae5' : '#fff',
-                    color: currentFilter === 'verification' ? '#059669' : '#64748b',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  Verification ({verificationCount})
-                </button>
-                <button
                   onClick={() => setSearchParams({ filter: 'training' })}
                   style={{
                     padding: '6px 14px',
@@ -657,6 +595,7 @@ function AllEmployees() {
                     <th style={{ textAlign: 'left', padding: '16px 8px', color: '#64748b', fontWeight: '500', fontSize: '14px' }}>Payroll</th>
                     <th style={{ textAlign: 'left', padding: '16px 8px', color: '#64748b', fontWeight: '500', fontSize: '14px' }}>Department</th>
                     <th style={{ textAlign: 'left', padding: '16px 8px', color: '#64748b', fontWeight: '500', fontSize: '14px' }}>Role</th>
+                    <th style={{ textAlign: 'left', padding: '16px 8px', color: '#64748b', fontWeight: '500', fontSize: '14px' }}>Date of Birth</th>
                     <th style={{ textAlign: 'left', padding: '16px 8px', color: '#64748b', fontWeight: '500', fontSize: '14px' }}>Joining Date</th>
                     <th style={{ textAlign: 'left', padding: '16px 8px', color: '#64748b', fontWeight: '500', fontSize: '14px' }}>Contract Type</th>
                     {!isInactiveView && (
@@ -666,11 +605,11 @@ function AllEmployees() {
                 </thead>
                 <tbody>
                   {isLoading ? (
-                    <tr><td colSpan={isInactiveView ? 6 : 7} style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>Loading employees...</td></tr>
+                    <tr><td colSpan={isInactiveView ? 7 : 8} style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>Loading employees...</td></tr>
                   ) : fetchError ? (
-                    <tr><td colSpan={isInactiveView ? 6 : 7} style={{ padding: '32px', textAlign: 'center', color: '#ef4444' }}>{fetchError}</td></tr>
+                    <tr><td colSpan={isInactiveView ? 7 : 8} style={{ padding: '32px', textAlign: 'center', color: '#ef4444' }}>{fetchError}</td></tr>
                   ) : filteredEmployees.length === 0 ? (
-                    <tr><td colSpan={isInactiveView ? 6 : 7} style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>No employees found. Click "Add Employee" to create one.</td></tr>
+                    <tr><td colSpan={isInactiveView ? 7 : 8} style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>No employees found. Click "Add Employee" to create one.</td></tr>
                   ) : (
                     filteredEmployees.map(emp => (
                       <tr key={emp._id} onClick={() => openEditForm(emp)} title="Click to view & edit" style={{ borderBottom: '1px solid #f1f5f9', cursor: 'pointer' }}>
@@ -683,11 +622,6 @@ function AllEmployees() {
                                 {isOffboarded(emp) && (
                                   <span style={{ fontSize: '11px', background: '#fef2f2', color: '#dc2626', padding: '1px 6px', borderRadius: '4px', border: '1px solid #fecaca' }}>
                                     Inactive
-                                  </span>
-                                )}
-                                {isVerification(emp) && (
-                                  <span style={{ fontSize: '11px', background: '#ecfdf5', color: '#059669', padding: '1px 6px', borderRadius: '4px', border: '1px solid #a7f3d0' }}>
-                                    Verification
                                   </span>
                                 )}
                                 {isTraining(emp) && (
@@ -707,6 +641,7 @@ function AllEmployees() {
                           </span>
                         </td>
                         <td style={{ padding: '16px 8px', color: '#0f172a' }}>{emp.jobTitle || '-'}</td>
+                        <td style={{ padding: '16px 8px', color: '#64748b' }}>{formatDate(emp.dateOfBirth)}</td>
                         <td style={{ padding: '16px 8px', color: '#64748b' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <CalendarIcon size={14} /> {formatDate(emp.hireDate)}
