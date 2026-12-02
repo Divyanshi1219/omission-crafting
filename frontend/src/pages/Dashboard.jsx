@@ -40,7 +40,8 @@ import {
   ShieldCheck,
   CreditCard,
   RotateCcw,
-  Check
+  Check,
+  Printer
 } from "lucide-react";
 import "./EmployeeCards.css";
 import "./OverviewDashboard.css";
@@ -52,6 +53,7 @@ import StockRoom from "./StockRoom/StockRoom";
 import DeliveryDashboard from "./DeliveryDashboard";
 import ComplianceDashboard from "./ComplianceDashboard";
 import { useAuth, getUserInitials } from "../context/AuthContext";
+import { isCEOUser, computePendingStageStats } from "../utils/pendingStageStats";
 
 const defaultEmployees = [
   { id: 1, name: "Noah Castell", initials: "NC", role: "Project Lead", department: "Management", openTasks: 0, completedTasks: 48, workload: 64, avatarBg: "#ffedd5", status: "online" },
@@ -84,12 +86,11 @@ function Dashboard() {
     lowStockAlerts: 0,
     itemsOutOfStock: 0,
   });
+  const isCEO = isCEOUser(currentUser);
   const isAdmin =
-    currentUser?.id === "admin" ||
-    currentUser?.role === "CEO" ||
+    isCEO ||
     (currentUser?.role && currentUser.role.toLowerCase().includes("admin")) ||
-    (currentUser?.name || "").toLowerCase().startsWith("adam") ||
-    (currentUser?.department || "").toLowerCase() === "ceo";
+    (currentUser?.name || "").toLowerCase().startsWith("adam");
   const isSales = currentUser?.role === "Sales Executive" || currentUser?.id?.startsWith("sales");
   const isProduction =
     currentUser?.id === "production" ||
@@ -1502,6 +1503,15 @@ function Dashboard() {
     };
   }, [effectiveOverviewRawLeads, effectiveOverviewLeads]);
 
+  // CEO Cross-Stage Pending Pipeline Widgets (DTF Pending, Stock Pending, Printing Pending across Sample, Partial, Complete)
+  const ceoPendingPipelineStats = useMemo(() => {
+    const allLeadsList =
+      effectiveOverviewRawLeads && effectiveOverviewRawLeads.length > 0
+        ? effectiveOverviewRawLeads
+        : (effectiveOverviewLeads || []);
+    return computePendingStageStats(allLeadsList);
+  }, [effectiveOverviewRawLeads, effectiveOverviewLeads]);
+
   // Render Compact Order Ageing Subgraph for Completed or Pending
   const renderAgeingSubgraph = (statusType, title, stats, hoveredSegment, setHoveredSegment) => {
     const total = stats?.total || 0;
@@ -2340,6 +2350,178 @@ function Dashboard() {
               );
             })()}
           </div>
+
+          {/* CEO Cross-Stage Pending Pipeline Widgets (DTF Pending, Stock Pending, Printing Pending) */}
+          {isCEO && (() => {
+            const openPendingPage = (typeKey, stageKey = "all") => {
+              const params = new URLSearchParams();
+              params.set("stage", stageKey);
+              if (selectedOverviewEmployee && selectedOverviewEmployee !== "all") {
+                params.set("employee", selectedOverviewEmployee);
+              }
+              navigate(`/pending-stage-orders/${typeKey}?${params.toString()}`, {
+                state: {
+                  leads: effectiveOverviewRawLeads,
+                  employee: selectedOverviewEmployee !== "all" ? selectedOverviewEmployee : null,
+                },
+              });
+            };
+
+            const pendingCards = [
+              {
+                key: "dtf",
+                title: "DTF Pending",
+                pillText: "In Progress",
+                accentClass: "dtf",
+                icon: Layers,
+                data: ceoPendingPipelineStats.dtf,
+              },
+              {
+                key: "stock",
+                title: "Stock Pending",
+                pillText: "In Progress",
+                accentClass: "stock",
+                icon: Warehouse,
+                data: ceoPendingPipelineStats.stock,
+              },
+              {
+                key: "printing",
+                title: "Printing Pending",
+                pillText: "In Progress",
+                accentClass: "printing",
+                icon: Printer,
+                data: ceoPendingPipelineStats.printing,
+              },
+              {
+                key: "urgent",
+                title: "Urgent Orders",
+                pillText: "Urgency: Yes",
+                accentClass: "urgent",
+                icon: Flame,
+                data: ceoPendingPipelineStats.urgent,
+              },
+            ];
+
+            return (
+              <div className="ceo-pending-widgets-grid">
+                {pendingCards.map((card) => {
+                  const IconComp = card.icon;
+                  const totalCount = card.data.total.count;
+                  const totalQty = card.data.total.qty;
+                  const sCount = card.data.sample.count;
+                  const pCount = card.data.partial.count;
+                  const cCount = card.data.complete.count;
+                  const sPct = totalCount > 0 ? (sCount / totalCount) * 100 : 0;
+                  const pPct = totalCount > 0 ? (pCount / totalCount) * 100 : 0;
+                  const cPct = totalCount > 0 ? (cCount / totalCount) * 100 : 0;
+
+                  const stageRows = [
+                    { key: "sample", label: "Sample", stats: card.data.sample, dotClass: "sample" },
+                    { key: "partial", label: "Partial", stats: card.data.partial, dotClass: "partial" },
+                    { key: "complete", label: "Complete", stats: card.data.complete, dotClass: "complete" },
+                  ];
+
+                  return (
+                    <div
+                      key={card.key}
+                      className={`ceo-pending-card accent-${card.accentClass}`}
+                    >
+                      <div
+                        className="ceo-pending-card-top"
+                        onClick={() => openPendingPage(card.key, "all")}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            openPendingPage(card.key, "all");
+                          }
+                        }}
+                        title={`Open ${card.title} orders table`}
+                      >
+                        <div className="ceo-pending-title-wrap">
+                          <div className={`ceo-pending-icon ${card.accentClass}`}>
+                            <IconComp size={15} />
+                          </div>
+                          <h3 className="ceo-pending-title">{card.title}</h3>
+                        </div>
+                        <span className={`ceo-pending-status-pill ${card.accentClass}`}>
+                          {card.pillText}
+                        </span>
+                      </div>
+
+                      <div
+                        className="ceo-pending-kpi-row"
+                        onClick={() => openPendingPage(card.key, "all")}
+                        title={`Open ${card.title} orders table`}
+                      >
+                        <div className="ceo-pending-kpi-main">
+                          <span className="ceo-pending-count">{totalCount}</span>
+                          <span className="ceo-pending-unit">
+                            {totalCount === 1 ? "Order" : "Orders"} • {totalQty.toLocaleString("en-IN")} pcs
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Proportional 3-stage bar */}
+                      <div className="ceo-pending-micro-bar">
+                        {totalCount === 0 ? (
+                          <div className="ceo-micro-empty" />
+                        ) : (
+                          <>
+                            {sPct > 0 && (
+                              <div
+                                className="ceo-micro-seg sample"
+                                style={{ width: `${sPct}%` }}
+                                title={`Sample: ${sCount} orders`}
+                              />
+                            )}
+                            {pPct > 0 && (
+                              <div
+                                className="ceo-micro-seg partial"
+                                style={{ width: `${pPct}%` }}
+                                title={`Partial: ${pCount} orders`}
+                              />
+                            )}
+                            {cPct > 0 && (
+                              <div
+                                className="ceo-micro-seg complete"
+                                style={{ width: `${cPct}%` }}
+                                title={`Complete: ${cCount} orders`}
+                              />
+                            )}
+                          </>
+                        )}
+                      </div>
+
+                      {/* Compact breakdown rows: Sample / Partial / Complete */}
+                      <div className="ceo-pending-stage-list">
+                        {stageRows.map((row) => (
+                          <button
+                            key={row.key}
+                            type="button"
+                            className="ceo-pending-stage-row"
+                            onClick={() => openPendingPage(card.key, row.key)}
+                            title={`Open ${row.label} ${card.title} orders table`}
+                          >
+                            <span className="ceo-stage-row-left">
+                              <span className={`ceo-stage-dot ${row.dotClass}`} />
+                              <span className="ceo-stage-name">{row.label}</span>
+                            </span>
+                            <span className="ceo-stage-row-right">
+                              <strong>{row.stats.count}</strong>
+                              <span className="ceo-stage-pcs">{row.stats.qty.toLocaleString("en-IN")} pcs</span>
+                              <ChevronRight size={13} className="ceo-stage-arrow" />
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           {/* Middle Row: Production & Sales Overview + Repeat Customer Rate + Weekly Order Velocity */}
           <div className="overview-mid-row">

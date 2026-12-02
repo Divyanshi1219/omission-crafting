@@ -3605,4 +3605,459 @@
   color: #ffffff;
 }
 
+/* --------------------------------------------------------------------------
+   CEO Cross-Stage Pending Pipeline Widgets (DTF Pending, Stock, Printing)
+   -------------------------------------------------------------------------- */
+.ceo-pending-widgets-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+@media (max-width: 1200px) {
+  .ceo-pending-widgets-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .ceo-pending-widgets-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ceo-pending-card {
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 14px 15px;
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02), 0 6px 18px -4px rgba(15, 23, 42, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
+}
+
+.ceo-pending-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  opacity: 0.9;
+}
+
+.ceo-pending-card.accent-dtf::before {
+  background: linear-gradient(90deg, #6366f1, #4f46e5);
+}
+
+.ceo-pending-card.accent-stock::before {
+  background: linear-gradient(90deg, #f59e0b, #d97706);
+}
+
+.ceo-pending-card.accent-printing::before {
+  background: linear-gradient(90deg, #0ea5e9, #2563eb);
+}
+
+.ceo-pending-card.accent-urgent::before {
+  background: linear-gradient(90deg, #ef4444, #dc2626);
+}
+
+.ceo-pending-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 24px -8px rgba(15, 23, 42, 0.08);
+}
+
+.ceo-pending-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.ceo-pending-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ceo-pending-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ceo-pending-icon.dtf {
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+.ceo-pending-icon.stock {
+  background: #fef3c7;
+  color: #d97706;
+}
+
+.ceo-pending-icon.printing {
+  background: #e0f2fe;
+  color: #0284c7;
+}
+
+.ceo-pending-icon.urgent {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.ceo-pending-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ceo-pending-status-pill {
+  font-size: 10px;
+  font-weight: 700;
+  color: #b45309;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ceo-pending-status-pill.urgent {
+  color: #b91c1c;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.ceo-pending-kpi-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.ceo-pending-kpi-main {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.ceo-pending-count {
+  font-size: 24px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1;
+}
+
+.ceo-pending-unit {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.ceo-pending-micro-bar {
+  display: flex;
+  gap: 3px;
+  height: 5px;
+  width: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #f1f5f9;
+}
+
+.ceo-micro-empty {
+  width: 100%;
+  height: 100%;
+  background: #e2e8f0;
+}
+
+.ceo-micro-seg {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.ceo-micro-seg.sample {
+  background: #0284c7;
+}
+
+.ceo-micro-seg.partial {
+  background: #7c3aed;
+}
+
+.ceo-micro-seg.complete {
+  background: #059669;
+}
+
+.ceo-pending-stage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ceo-pending-stage-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #f1f5f9;
+  background: #f8fafc;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.ceo-pending-stage-row:hover {
+  background: #eff6ff;
+  border-color: #cbd5e1;
+  transform: translateX(2px);
+}
+
+.ceo-stage-row-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ceo-stage-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.ceo-stage-dot.sample {
+  background: #0284c7;
+}
+
+.ceo-stage-dot.partial {
+  background: #7c3aed;
+}
+
+.ceo-stage-dot.complete {
+  background: #059669;
+}
+
+.ceo-stage-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.ceo-stage-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.ceo-stage-pcs {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.ceo-stage-arrow {
+  color: #94a3b8;
+}
+
+/* CEO Pending Modal */
+.ceo-pending-modal-dialog {
+  max-width: 780px;
+  width: 92vw;
+}
+
+.ceo-modal-subtitle {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.ceo-modal-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.ceo-modal-tab-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ceo-modal-tab-btn.active {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+.ceo-pending-modal-row {
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.ceo-pending-modal-row:hover {
+  background-color: #f8fafc;
+}
+
+.ceo-modal-stageid {
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.ceo-modal-stage-pill {
+  display: inline-block;
+  text-transform: capitalize;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.ceo-modal-stage-pill.sample {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.ceo-modal-stage-pill.partial {
+  background: #f3e8ff;
+  color: #6d28d9;
+}
+
+.ceo-modal-stage-pill.complete {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.ceo-modal-status-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #fffbeb;
+  color: #d97706;
+  border: 1px solid #fde68a;
+}
+
+/* Dark mode for CEO Pending Pipeline Widgets */
+.app.dark .ceo-pending-card {
+  background: #1e293b;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.app.dark .ceo-pending-title,
+.app.dark .ceo-pending-count,
+.app.dark .ceo-stage-row-right {
+  color: #f8fafc;
+}
+
+.app.dark .ceo-pending-sub,
+.app.dark .ceo-pending-unit,
+.app.dark .ceo-stage-pcs,
+.app.dark .ceo-modal-subtitle,
+.app.dark .ceo-modal-stageid {
+  color: #94a3b8;
+}
+
+.app.dark .ceo-pending-icon.dtf {
+  background: rgba(99, 102, 241, 0.2);
+  color: #a5b4fc;
+}
+
+.app.dark .ceo-pending-icon.stock {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+}
+
+.app.dark .ceo-pending-icon.printing {
+  background: rgba(14, 165, 233, 0.2);
+  color: #7dd3fc;
+}
+
+.app.dark .ceo-pending-icon.urgent {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+
+.app.dark .ceo-pending-status-pill,
+.app.dark .ceo-modal-status-pill {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.app.dark .ceo-pending-status-pill.urgent {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.app.dark .ceo-pending-view-all {
+  color: #93c5fd;
+}
+
+.app.dark .ceo-pending-micro-bar,
+.app.dark .ceo-micro-empty {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.app.dark .ceo-pending-stage-row {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.07);
+}
+
+.app.dark .ceo-pending-stage-row:hover {
+  background: rgba(59, 130, 246, 0.15);
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+.app.dark .ceo-stage-name {
+  color: #e2e8f0;
+}
+
+.app.dark .ceo-modal-tab-btn {
+  background: #334155;
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+}
+
+.app.dark .ceo-modal-tab-btn.active {
+  background: #3b82f6;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
+.app.dark .ceo-pending-modal-row:hover {
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
 

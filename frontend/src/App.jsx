@@ -18,6 +18,7 @@ import StockRoom from "./pages/StockRoom/StockRoom";
 import OrderTableView from "./pages/OrderTableView";
 import SalesOrdersBreakdown from "./pages/SalesOrdersBreakdown";
 import PendingPaymentsPage from "./pages/PendingPaymentsPage";
+import PendingStageOrdersPage from "./pages/PendingStageOrdersPage";
 import Login from "./pages/Login";
 import DemoIdeasPage from "./pages/DemoIdeasPage"; // TEMP demo page ideas (delete after client approves)
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -176,6 +177,16 @@ function AppContent({ darkMode, setDarkMode }) {
             <Route
               path="/pending-payments"
               element={<PendingPaymentsPage />}
+            />
+
+            <Route
+              path="/pending-stage-orders"
+              element={<Navigate to="/pending-stage-orders/dtf" replace />}
+            />
+
+            <Route
+              path="/pending-stage-orders/:type"
+              element={<PendingStageOrdersPage />}
             />
 
             <Route
