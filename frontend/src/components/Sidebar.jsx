@@ -785,7 +785,7 @@ function Sidebar() {
           }
         >
           <CalendarDays size={20} />
-          <span>LMS</span>
+          <span>Leave Management</span>
         </NavLink>
 
         {/* Stock Room Section */}

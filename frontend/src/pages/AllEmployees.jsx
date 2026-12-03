@@ -16,7 +16,6 @@ const initialForm = {
   usageLocation: "",
   // Job Information
   jobTitle: "",
-  companyName: "",
   department: "IT",
   employeeId: "",
   employeeType: "Full-Time",
@@ -34,7 +33,6 @@ const initialForm = {
   businessPhone: "",
   mobilePhone: "",
   email: "",
-  otherEmails: "",
 };
 
 const avatarColors = ["0f172a", "1e293b", "334155", "eab308", "64748b", "f43f5e", "059669", "2563eb"];
@@ -274,10 +272,6 @@ function AllEmployees() {
                   <input type="text" name="jobTitle" value={form.jobTitle} onChange={handleChange} placeholder="e.g. Security Officer" />
                 </div>
                 <div className="form-group">
-                  <label>Company Name</label>
-                  <input type="text" name="companyName" value={form.companyName} onChange={handleChange} />
-                </div>
-                <div className="form-group">
                   <label>Department *</label>
                   <select name="department" value={form.department} onChange={handleChange}>
                     <option>CEO</option>
@@ -372,10 +366,6 @@ function AllEmployees() {
                 <div className="form-group">
                   <label>Email</label>
                   <input type="email" name="email" value={form.email} onChange={handleChange} placeholder="e.g. employee@company.com" />
-                </div>
-                <div className="form-group">
-                  <label>Other Emails</label>
-                  <input type="email" name="otherEmails" value={form.otherEmails} onChange={handleChange} placeholder="e.g. personal@email.com" />
                 </div>
               </div>
             </div>

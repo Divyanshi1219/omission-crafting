@@ -13,7 +13,6 @@ const employeeSchema = new mongoose.Schema(
 
     // Job Information
     jobTitle: { type: String, default: "" },
-    companyName: { type: String, default: "" },
     department: { type: String, default: "IT" },
     employeeId: { type: String, default: "" },
     employeeType: { type: String, default: "Full-Time" },
@@ -33,7 +32,6 @@ const employeeSchema = new mongoose.Schema(
     businessPhone: { type: String, default: "" },
     mobilePhone: { type: String, default: "" },
     email: { type: String, default: "", trim: true },
-    otherEmails: { type: String, default: "" },
   },
   {
     collection: "employees",

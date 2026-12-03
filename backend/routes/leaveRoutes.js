@@ -70,7 +70,7 @@ const calculateLeaveSplit = async ({ employeeName, employeeEmail, dates, leaveTy
     }
     breakdownMap[month].totalDays += 1;
 
-    if (leaveType === "Paid Leave") {
+    if (leaveType === "Paid Leave" || leaveType === "Unpaid Leave") {
       paidDays += 1;
       breakdownMap[month].paidDays += 1;
     } else {
@@ -167,7 +167,7 @@ router.post("/preview", async (req, res) => {
       employeeName,
       employeeEmail,
       dates,
-      leaveType: leaveType === "Paid Leave" ? "Paid Leave" : "Normal Leave",
+      leaveType: leaveType === "Unpaid Leave" ? "Unpaid Leave" : leaveType === "Paid Leave" ? "Paid Leave" : "Normal Leave",
     });
     res.json({ success: true, data: split });
   } catch (err) {
@@ -211,7 +211,8 @@ router.post("/", async (req, res) => {
       return res.status(400).json({ success: false, message: "End date must be on or after start date." });
     }
 
-    const normalizedType = leaveType === "Paid Leave" ? "Paid Leave" : "Normal Leave";
+    const normalizedType =
+      leaveType === "Unpaid Leave" ? "Unpaid Leave" : leaveType === "Paid Leave" ? "Paid Leave" : "Normal Leave";
     const split = await calculateLeaveSplit({
       employeeName,
       employeeEmail,

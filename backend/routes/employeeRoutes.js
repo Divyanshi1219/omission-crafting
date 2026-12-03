@@ -41,6 +41,8 @@ router.post("/", async (req, res) => {
       mailNickname,
       ageGroup,
       consentForMinor,
+      companyName,
+      otherEmails,
       ...data
     } = req.body;
     if (_id) {

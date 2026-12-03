@@ -19,7 +19,7 @@ const leaveSchema = new mongoose.Schema(
     jobTitle: { type: String, default: "", trim: true },
     leaveType: {
       type: String,
-      enum: ["Normal Leave", "Paid Leave"],
+      enum: ["Normal Leave", "Paid Leave", "Unpaid Leave"],
       default: "Normal Leave",
     },
     fromDate: { type: String, required: true, trim: true },

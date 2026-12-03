@@ -181,9 +181,9 @@ export default function LeaveManagementPage() {
         <div>
           <h1 style={{ display: "flex", alignItems: "center", gap: "10px" }}>
             <CalendarDays size={24} color="#2563eb" />
-            <span>Leave Management System (LMS)</span>
+            <span>Leave Management</span>
           </h1>
-          <p>Apply for leave and track your monthly Normal &amp; Paid leave balance.</p>
+          <p>Apply for leave and track your monthly Normal &amp; Unpaid leave balance.</p>
         </div>
       </div>
 
@@ -211,22 +211,22 @@ export default function LeaveManagementPage() {
             Normal Leave ({summary.month})
           </div>
           <div style={{ fontSize: "20px", fontWeight: 800, color: "#059669", marginTop: "4px" }}>
-            {summary.remainingNormalDays} / 1 Free Left
+            {summary.remainingNormalDays} / 1 Left
           </div>
           <div style={{ fontSize: "12px", color: "#047857", marginTop: "2px" }}>
-            1 free normal leave per month; extra days count as Paid Leave
+            1 normal leave per month; extra days count as Unpaid Leave
           </div>
         </div>
 
         <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: "12px", padding: "16px" }}>
           <div style={{ fontSize: "12px", color: "#1e40af", fontWeight: 600 }}>
-            Paid Leave ({summary.month})
+            Unpaid Leave ({summary.month})
           </div>
           <div style={{ fontSize: "20px", fontWeight: 800, color: "#2563eb", marginTop: "4px" }}>
-            {summary.usedPaidDays} Used (Unlimited)
+            {summary.usedPaidDays} Used
           </div>
           <div style={{ fontSize: "12px", color: "#1d4ed8", marginTop: "2px" }}>
-            Infinite paid leaves available per month
+            Additional leaves beyond 1 normal leave per month
           </div>
         </div>
       </div>
@@ -254,27 +254,6 @@ export default function LeaveManagementPage() {
 
           <div style={{ marginBottom: "14px" }}>
             <label style={{ display: "block", fontSize: "12.5px", fontWeight: 600, color: "#475569", marginBottom: "6px" }}>
-              Employee Name
-            </label>
-            <input
-              type="text"
-              value={currentUser?.name || ""}
-              readOnly
-              style={{
-                width: "100%",
-                padding: "9px 12px",
-                borderRadius: "8px",
-                border: "1px solid #cbd5e1",
-                background: "#f8fafc",
-                color: "#0f172a",
-                fontWeight: 600,
-                boxSizing: "border-box",
-              }}
-            />
-          </div>
-
-          <div style={{ marginBottom: "14px" }}>
-            <label style={{ display: "block", fontSize: "12.5px", fontWeight: 600, color: "#475569", marginBottom: "6px" }}>
               Leave Type
             </label>
             <select
@@ -291,8 +270,8 @@ export default function LeaveManagementPage() {
                 boxSizing: "border-box",
               }}
             >
-              <option value="Normal Leave">Normal Leave (1 Free / Month, extra auto-converted to Paid)</option>
-              <option value="Paid Leave">Paid Leave (Unlimited)</option>
+              <option value="Normal Leave">Normal Leave (1 / Month, extra auto-converted to Unpaid)</option>
+              <option value="Unpaid Leave">Unpaid Leave</option>
             </select>
           </div>
 
@@ -390,8 +369,8 @@ export default function LeaveManagementPage() {
           {preview && (
             <div style={{ padding: "10px 14px", borderRadius: "8px", background: "#eff6ff", border: "1px solid #bfdbfe", marginBottom: "14px", fontSize: "13px", color: "#1e3a8a" }}>
               <strong>{preview.totalDays} day(s)</strong> selected:{" "}
-              <strong>{preview.normalDays} Normal Leave (Free)</strong> +{" "}
-              <strong>{preview.paidDays} Paid Leave</strong>
+              <strong>{preview.normalDays} Normal Leave</strong> +{" "}
+              <strong>{preview.paidDays} Unpaid Leave</strong>
             </div>
           )}
 
@@ -473,7 +452,7 @@ export default function LeaveManagementPage() {
                   </div>
 
                   <div style={{ fontSize: "12px", color: "#475569", marginTop: "6px" }}>
-                    Type: <strong>{lv.leaveType}</strong> • Normal: <strong>{lv.normalDays}d</strong> • Paid: <strong>{lv.paidDays}d</strong>
+                    Type: <strong>{lv.leaveType === "Paid Leave" ? "Unpaid Leave" : lv.leaveType}</strong> • Normal: <strong>{lv.normalDays}d</strong> • Unpaid: <strong>{lv.paidDays}d</strong>
                   </div>
 
                   {lv.reason ? (

@@ -4045,7 +4045,7 @@ function Dashboard() {
                     <span className="stat-val">{selectedEmployeeStats.normalApprovedDays} Days</span>
                   </div>
                   <div className="sp-mini-stat">
-                    <span className="stat-label">Paid Leave</span>
+                    <span className="stat-label">Unpaid Leave</span>
                     <span className="stat-val">{selectedEmployeeStats.paidApprovedDays} Days</span>
                   </div>
                   <div className="sp-mini-stat">

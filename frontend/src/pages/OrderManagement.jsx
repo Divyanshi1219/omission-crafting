@@ -729,6 +729,11 @@ function OrderManagement() {
   const fileInputRef = useRef(null);
   const logoDesignInputRef = useRef(null);
   const digitalDesignInputRef = useRef(null);
+  const [previewImageModal, setPreviewImageModal] = useState(null);
+  const openAttachmentPreview = (src, name) => {
+    if (!src) return;
+    setPreviewImageModal({ src, name: name || 'Image Preview' });
+  };
 
   const isCustomerSupport = location.pathname === '/order/customer-support';
 
@@ -4380,11 +4385,14 @@ function OrderManagement() {
               {(orderApprovalData.logoDesign || orderApprovalData.attachment || orderApprovalData.digitalDesign || (Array.isArray(orderApprovalData.logoDesignFiles) && orderApprovalData.logoDesignFiles.length > 0) || (Array.isArray(orderApprovalData.digitalDesignFiles) && orderApprovalData.digitalDesignFiles.length > 0)) && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '12px' }}>
                   {(orderApprovalData.logoDesignFiles?.[0]?.data || orderApprovalData.logoDesign || orderApprovalData.attachment) && (
-                    <a
-                      href={orderApprovalData.logoDesignFiles?.[0]?.data || orderApprovalData.logoDesign || orderApprovalData.attachment}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      download={orderApprovalData.logoDesignFiles?.[0]?.name || orderApprovalData.logoDesignName || orderApprovalData.attachmentName || 'Logo Design'}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openAttachmentPreview(
+                          orderApprovalData.logoDesignFiles?.[0]?.data || orderApprovalData.logoDesign || orderApprovalData.attachment,
+                          orderApprovalData.logoDesignFiles?.[0]?.name || orderApprovalData.logoDesignName || orderApprovalData.attachmentName || 'Logo Design'
+                        )
+                      }
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -4396,19 +4404,22 @@ function OrderManagement() {
                         color: '#2563eb',
                         fontSize: '13px',
                         fontWeight: 600,
-                        textDecoration: 'none',
+                        cursor: 'pointer',
                       }}
                     >
                       <Paperclip size={14} />
                       <span>Logo Design: {orderApprovalData.logoDesignFiles?.[0]?.name || orderApprovalData.logoDesignName || orderApprovalData.attachmentName || 'View File'}</span>
-                    </a>
+                    </button>
                   )}
                   {(orderApprovalData.digitalDesignFiles?.[0]?.data || orderApprovalData.digitalDesign) && (
-                    <a
-                      href={orderApprovalData.digitalDesignFiles?.[0]?.data || orderApprovalData.digitalDesign}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      download={orderApprovalData.digitalDesignFiles?.[0]?.name || orderApprovalData.digitalDesignName || 'Digital Design'}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openAttachmentPreview(
+                          orderApprovalData.digitalDesignFiles?.[0]?.data || orderApprovalData.digitalDesign,
+                          orderApprovalData.digitalDesignFiles?.[0]?.name || orderApprovalData.digitalDesignName || 'Digital Design'
+                        )
+                      }
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -4420,12 +4431,12 @@ function OrderManagement() {
                         color: '#2563eb',
                         fontSize: '13px',
                         fontWeight: 600,
-                        textDecoration: 'none',
+                        cursor: 'pointer',
                       }}
                     >
                       <Paperclip size={14} />
                       <span>Digital Design: {orderApprovalData.digitalDesignFiles?.[0]?.name || orderApprovalData.digitalDesignName || 'View File'}</span>
-                    </a>
+                    </button>
                   )}
                 </div>
               )}
@@ -8534,13 +8545,15 @@ function OrderManagement() {
                               {formData.logoDesignFiles.map((fileObj, idx) => (
                                 <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflow: 'hidden' }}>
                                   <span style={{ fontSize: '11.5px', color: '#64748b', fontWeight: 600 }}>{idx + 1}.</span>
-                                  <a
-                                    href={fileObj.data}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    download={fileObj.name || `logo-design-${idx + 1}`}
+                                  <button
+                                    type="button"
+                                    onClick={() => openAttachmentPreview(fileObj.data, fileObj.name || `logo-design-${idx + 1}`)}
                                     title={fileObj.name}
                                     style={{
+                                      border: 'none',
+                                      background: 'transparent',
+                                      padding: 0,
+                                      cursor: 'pointer',
                                       fontSize: '12px',
                                       color: '#2563eb',
                                       fontWeight: 600,
@@ -8548,11 +8561,12 @@ function OrderManagement() {
                                       overflow: 'hidden',
                                       textOverflow: 'ellipsis',
                                       textDecoration: 'underline',
-                                      maxWidth: '160px'
+                                      maxWidth: '160px',
+                                      textAlign: 'left',
                                     }}
                                   >
                                     {fileObj.name || `File ${idx + 1}`}
-                                  </a>
+                                  </button>
                                   {!isReadOnly && (
                                     <button
                                       type="button"
@@ -8629,13 +8643,15 @@ function OrderManagement() {
                               {formData.digitalDesignFiles.map((fileObj, idx) => (
                                 <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflow: 'hidden' }}>
                                   <span style={{ fontSize: '11.5px', color: '#64748b', fontWeight: 600 }}>{idx + 1}.</span>
-                                  <a
-                                    href={fileObj.data}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    download={fileObj.name || `digital-design-${idx + 1}`}
+                                  <button
+                                    type="button"
+                                    onClick={() => openAttachmentPreview(fileObj.data, fileObj.name || `digital-design-${idx + 1}`)}
                                     title={fileObj.name}
                                     style={{
+                                      border: 'none',
+                                      background: 'transparent',
+                                      padding: 0,
+                                      cursor: 'pointer',
                                       fontSize: '12px',
                                       color: '#2563eb',
                                       fontWeight: 600,
@@ -8643,11 +8659,12 @@ function OrderManagement() {
                                       overflow: 'hidden',
                                       textOverflow: 'ellipsis',
                                       textDecoration: 'underline',
-                                      maxWidth: '160px'
+                                      maxWidth: '160px',
+                                      textAlign: 'left',
                                     }}
                                   >
                                     {fileObj.name || `File ${idx + 1}`}
-                                  </a>
+                                  </button>
                                   {!isReadOnly && (
                                     <button
                                       type="button"
@@ -10201,6 +10218,83 @@ function OrderManagement() {
             </div>
           )}
         </div>
+        {previewImageModal && (
+          <div
+            onClick={() => setPreviewImageModal(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(15, 23, 42, 0.65)',
+              zIndex: 9999,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '20px',
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: '100%',
+                maxWidth: '520px',
+                background: '#ffffff',
+                borderRadius: '14px',
+                overflow: 'hidden',
+                boxShadow: '0 20px 50px rgba(0, 0, 0, 0.3)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '12px 16px',
+                  borderBottom: '1px solid #e2e8f0',
+                  background: '#f8fafc',
+                }}
+              >
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: '12px' }}>
+                  {previewImageModal.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewImageModal(null)}
+                  title="Close"
+                  style={{
+                    border: 'none',
+                    background: '#e2e8f0',
+                    color: '#0f172a',
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: '50%',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div style={{ padding: '16px', display: 'flex', justifyContent: 'center', alignItems: 'center', background: '#f1f5f9' }}>
+                {previewImageModal.src.startsWith('data:application/pdf') || previewImageModal.src.toLowerCase().endsWith('.pdf') ? (
+                  <iframe
+                    src={previewImageModal.src}
+                    title={previewImageModal.name}
+                    style={{ width: '100%', height: '65vh', border: 'none', borderRadius: '8px', background: '#fff' }}
+                  />
+                ) : (
+                  <img
+                    src={previewImageModal.src}
+                    alt={previewImageModal.name}
+                    style={{ maxWidth: '100%', maxHeight: '65vh', objectFit: 'contain', borderRadius: '8px' }}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
