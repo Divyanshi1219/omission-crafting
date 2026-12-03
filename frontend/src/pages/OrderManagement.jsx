@@ -7377,8 +7377,34 @@ function OrderManagement() {
     );
 
     if (isExecutionStageView || isCompletedOrderDetail) {
+      isReadOnly = !isCEO || !isEditing;
+    }
+
+    const isPureLeadRecord = (orderApprovalData?.query || query || '').toLowerCase().trim() === 'lead';
+    const isDraftRecord = Boolean(
+      orderApprovalData?.approvalStatus === 'Draft' ||
+      orderApprovalData?.leadApproval?.status === 'Draft' ||
+      orderApprovalData?.isDraft
+    );
+    const normalizedOrderSub = (orderApprovalData?.subStage || currentSub || 'order').toLowerCase().trim().replace(/\s+/g, '-');
+    const isInReviewStage = Boolean(
+      editId &&
+      !isExecutionStageView &&
+      !isCompletedOrderDetail &&
+      (normalizedOrderSub === 'order' || normalizedOrderSub === 'review' || normalizedOrderSub === 'new' || normalizedOrderSub === 'leads' || !orderApprovalData?.subStage)
+    );
+    const canEditRecord = isCEO || isPureLeadRecord || isDraftRecord || isOrderReferredBack || isInReviewStage;
+    if (editId && !canEditRecord) {
       isReadOnly = true;
     }
+    const hasCeoAssigneeChange = Boolean(
+      isCEO &&
+      editId &&
+      (
+        (formData.employeeName || '').trim() !== (orderApprovalData?.employeeName || '').trim() ||
+        (formData.backupEmployee || '').trim() !== (orderApprovalData?.backupEmployee || '').trim()
+      )
+    );
 
     const getStageTabLabel = (sub) => {
       const s = (sub || '').toLowerCase().trim();
@@ -7705,46 +7731,57 @@ function OrderManagement() {
                   </>
                 ) : (
                   isReadOnly ? (
-                    !isCompletedOrderDetail && (
-                      <button
-                        type="button"
-                        onClick={() => setIsEditing(true)}
-                        className="btn-primary"
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '9px 20px',
-                          borderRadius: '8px',
-                          fontSize: '13px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <Edit2 size={15} />
-                        <span>{(query || '').toLowerCase().trim() === 'lead' ? 'Edit Lead' : 'Edit Order'}</span>
-                      </button>
-                    )
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      {hasCeoAssigneeChange && (
+                        <button
+                          type="button"
+                          disabled={isFormSaving}
+                          onClick={() => handleSaveExistingOrder('save')}
+                          className="btn-primary"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '9px 22px',
+                            borderRadius: '8px',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            background: '#059669',
+                            border: 'none',
+                            opacity: isFormSaving ? 0.5 : 1,
+                            cursor: isFormSaving ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          <Check size={15} />
+                          <span>{isFormSaving ? 'Saving...' : 'Save'}</span>
+                        </button>
+                      )}
+                      {!isCompletedOrderDetail && canEditRecord && (
+                        <button
+                          type="button"
+                          onClick={() => setIsEditing(true)}
+                          className="btn-primary"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '9px 20px',
+                            borderRadius: '8px',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Edit2 size={15} />
+                          <span>{(query || '').toLowerCase().trim() === 'lead' ? 'Edit Lead' : 'Edit Order'}</span>
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <>
-                      <button
-                        type="button"
-                        onClick={handleCancelEdit}
-                        className="btn-secondary"
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '9px 18px',
-                          borderRadius: '8px',
-                          fontSize: '13px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <X size={15} />
-                        <span>Cancel</span>
-                      </button>
-                      {((query || '').toLowerCase().trim() === 'lead' ||
+                      {(isCEO ||
+                        isInReviewStage ||
+                        (query || '').toLowerCase().trim() === 'lead' ||
                         ((orderApprovalData?.query || 'lead').toLowerCase().trim() !== 'order' && !isSubmitted) ||
                         orderApprovalData?.approvalStatus === 'Draft' ||
                         orderApprovalData?.leadApproval?.status === 'Draft' ||
@@ -7895,7 +7932,7 @@ function OrderManagement() {
 
           {(!isExecutionStageView || (hasExecutionStageTabs && executionActiveTab === 'order')) && (
             <form className="form-container" onSubmit={handleFormSubmit} ref={formRef}>
-              <fieldset disabled={(isExecutionStageView || isCompletedOrderDetail) && !isEditingItems} style={{ border: 'none', padding: 0, margin: 0, width: '100%' }}>
+              <fieldset disabled={(isExecutionStageView || isCompletedOrderDetail) && !isEditingItems && !isCEO} style={{ border: 'none', padding: 0, margin: 0, width: '100%' }}>
                 <div className="form-section">
                   <div className="form-section-title">Lead Form</div>
 
@@ -7914,7 +7951,7 @@ function OrderManagement() {
 
                     <div className="form-group" ref={empDropdownRef} style={{ position: 'relative' }}>
                       <label>Employee Name</label>
-                      {(!isCEO || isReadOnly) ? (
+                      {!isCEO ? (
                         <input
                           type="text"
                           readOnly
@@ -8043,7 +8080,7 @@ function OrderManagement() {
 
                     <div className="form-group" ref={backupDropdownRef} style={{ position: 'relative' }}>
                       <label>Back Up Employee</label>
-                      {(!isCEO || isReadOnly) ? (
+                      {!isCEO ? (
                         <input
                           type="text"
                           readOnly
@@ -9200,9 +9237,20 @@ function OrderManagement() {
                       </div>
                     </div>
 
-                    {!isExecutionStageView && !isCompletedOrderDetail && !isLeadManager && !isApprovalReview && (
+                    {((!isExecutionStageView && !isCompletedOrderDetail && !isLeadManager && !isApprovalReview) || hasCeoAssigneeChange) && (
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '32px' }}>
-                        {editId && isReadOnly && (
+                        {editId && isReadOnly && hasCeoAssigneeChange && (
+                          <button
+                            type="button"
+                            disabled={isFormSaving}
+                            onClick={() => handleSaveExistingOrder('save')}
+                            className="btn-primary"
+                            style={{ padding: '10px 28px', background: '#059669', border: 'none', opacity: isFormSaving ? 0.5 : 1, cursor: isFormSaving ? 'not-allowed' : 'pointer' }}
+                          >
+                            {isFormSaving ? 'Saving...' : 'Save Changes'}
+                          </button>
+                        )}
+                        {!isExecutionStageView && !isCompletedOrderDetail && !isLeadManager && !isApprovalReview && editId && isReadOnly && canEditRecord && (
                           <button
                             type="button"
                             onClick={() => setIsEditing(true)}
@@ -9213,21 +9261,13 @@ function OrderManagement() {
                           </button>
                         )}
 
-                        {editId && !isReadOnly && (
+                        {!isExecutionStageView && !isCompletedOrderDetail && !isLeadManager && !isApprovalReview && editId && !isReadOnly && (
                           <>
-                            <button
-                              type="button"
-                              onClick={handleCancelEdit}
-                              className="btn-secondary"
-                              style={{ padding: '10px 24px' }}
-                            >
-                              Cancel
-                            </button>
                             {(() => {
                               const isLeadRecord = (query || '').toLowerCase().trim() === 'lead';
                               const isLeadToOrder = (orderApprovalData?.query || 'lead').toLowerCase().trim() !== 'order' && (query || '').toLowerCase().trim() === 'order';
                               const isDraft = orderApprovalData?.approvalStatus === 'Draft' || orderApprovalData?.leadApproval?.status === 'Draft' || orderApprovalData?.isDraft;
-                              if (!isLeadRecord && !isLeadToOrder && !isDraft) return null;
+                              if (!isCEO && !isInReviewStage && !isLeadRecord && !isLeadToOrder && !isDraft) return null;
                               return (
                                 <>
                                   <button

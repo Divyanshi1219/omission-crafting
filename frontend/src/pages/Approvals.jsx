@@ -104,6 +104,11 @@ export default function Approvals({ defaultTab = "all" }) {
     Boolean(currentUser?.role && currentUser.role.toLowerCase().includes("coordinator")) ||
     Boolean(currentUser?.department && currentUser.department.toLowerCase().includes("coordinator"));
   const isAdminProfile = currentUser?.id === "admin" || (!isStockProfile && !isProdProfile && !isCoordinator);
+  const [previewImageModal, setPreviewImageModal] = useState(null);
+  const openAttachmentPreview = (src, name) => {
+    if (!src) return;
+    setPreviewImageModal({ src, name: name || "Image Preview" });
+  };
 
   // Submenus based on profile
   const taskSubMenus = useMemo(() => {
@@ -3194,14 +3199,18 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                             <td>
                               <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
                                 {logoDesignFile ? (
-                                  <a
-                                    href={logoDesignFile}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    download={logoDesignName || "Logo Design"}
-                                    onClick={(e) => e.stopPropagation()}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openAttachmentPreview(logoDesignFile, logoDesignName || "Logo Design");
+                                    }}
                                     title={logoDesignName || "Logo Design"}
                                     style={{
+                                      border: "none",
+                                      background: "transparent",
+                                      padding: 0,
+                                      cursor: "pointer",
                                       display: "inline-flex",
                                       alignItems: "center",
                                       gap: "4px",
@@ -3216,7 +3225,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                   >
                                     <Paperclip size={11} style={{ flexShrink: 0 }} />
                                     <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{logoDesignName || "Logo Design"}</span>
-                                  </a>
+                                  </button>
                                 ) : logoDesignName ? (
                                   <span
                                     style={{
@@ -3240,14 +3249,18 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                 )}
 
                                 {digitalDesignFile ? (
-                                  <a
-                                    href={digitalDesignFile}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    download={digitalDesignName || "Digital Design"}
-                                    onClick={(e) => e.stopPropagation()}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openAttachmentPreview(digitalDesignFile, digitalDesignName || "Digital Design");
+                                    }}
                                     title={digitalDesignName || "Digital Design"}
                                     style={{
+                                      border: "none",
+                                      background: "transparent",
+                                      padding: 0,
+                                      cursor: "pointer",
                                       display: "inline-flex",
                                       alignItems: "center",
                                       gap: "4px",
@@ -3262,7 +3275,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                   >
                                     <Paperclip size={11} style={{ flexShrink: 0 }} />
                                     <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{digitalDesignName || "Digital Design"}</span>
-                                  </a>
+                                  </button>
                                 ) : digitalDesignName ? (
                                   <span
                                     style={{
@@ -4855,16 +4868,14 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                     }}
                                   >
                                     <Paperclip size={14} color="#64748b" />
-                                    <a
-                                      href={file.url}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      download={file.name}
-                                      style={{ color: "#0f172a", textDecoration: "none", fontWeight: 500, maxWidth: "220px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                                    <button
+                                      type="button"
+                                      onClick={() => openAttachmentPreview(file.url, file.name)}
+                                      style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer", color: "#2563eb", textDecoration: "underline", fontWeight: 500, maxWidth: "220px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "13px" }}
                                       title={file.name}
                                     >
                                       {file.name}
-                                    </a>
+                                    </button>
                                     <span style={{ color: "#94a3b8", fontSize: "11.5px" }}>({file.size})</span>
                                     {!isViewOnlyStock && (
                                       <button
@@ -4952,12 +4963,10 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                           {readyToPickAttachments.length > 0 ? (
                             <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
                               {readyToPickAttachments.map((file, fIdx) => (
-                                <a
+                                <button
                                   key={fIdx}
-                                  href={file.url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  download={file.name}
+                                  type="button"
+                                  onClick={() => openAttachmentPreview(file.url, file.name)}
                                   style={{
                                     display: "inline-flex",
                                     alignItems: "center",
@@ -4967,8 +4976,8 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                     background: "#ffffff",
                                     border: "1px solid #cbd5e1",
                                     fontSize: "13px",
-                                    color: "#0f172a",
-                                    textDecoration: "none",
+                                    color: "#2563eb",
+                                    cursor: "pointer",
                                     fontWeight: 500
                                   }}
                                   title={file.name}
@@ -4978,7 +4987,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                     {file.name}
                                   </span>
                                   <span style={{ color: "#94a3b8", fontSize: "11.5px" }}>({file.size})</span>
-                                </a>
+                                </button>
                               ))}
                             </div>
                           ) : (
@@ -5459,12 +5468,14 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                             }}
                           >
                             {logoDesignFile ? (
-                              <a
-                                href={logoDesignFile}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                download={logoDesignName}
+                              <button
+                                type="button"
+                                onClick={() => openAttachmentPreview(logoDesignFile, logoDesignName || "Logo Design")}
                                 style={{
+                                  border: "none",
+                                  background: "transparent",
+                                  padding: 0,
+                                  cursor: "pointer",
                                   display: "inline-flex",
                                   alignItems: "center",
                                   gap: "6px",
@@ -5476,7 +5487,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                               >
                                 <Paperclip size={15} />
                                 <span>{logoDesignName}</span>
-                              </a>
+                              </button>
                             ) : (
                               <span style={{ fontSize: "13px", color: "#94a3b8" }}>
                                 No file
@@ -5502,12 +5513,14 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                             }}
                           >
                             {digitalDesignFile ? (
-                              <a
-                                href={digitalDesignFile}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                download={digitalDesignName}
+                              <button
+                                type="button"
+                                onClick={() => openAttachmentPreview(digitalDesignFile, digitalDesignName || "Digital Design")}
                                 style={{
+                                  border: "none",
+                                  background: "transparent",
+                                  padding: 0,
+                                  cursor: "pointer",
                                   display: "inline-flex",
                                   alignItems: "center",
                                   gap: "6px",
@@ -5519,7 +5532,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                               >
                                 <Paperclip size={15} />
                                 <span>{digitalDesignName}</span>
-                              </a>
+                              </button>
                             ) : (
                               <span style={{ fontSize: "13px", color: "#94a3b8" }}>
                                 No file
@@ -7688,6 +7701,84 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {previewImageModal && (
+        <div
+          onClick={() => setPreviewImageModal(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.65)",
+            zIndex: 9999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "20px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "520px",
+              background: "#ffffff",
+              borderRadius: "14px",
+              overflow: "hidden",
+              boxShadow: "0 20px 50px rgba(0, 0, 0, 0.3)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "12px 16px",
+                borderBottom: "1px solid #e2e8f0",
+                background: "#f8fafc",
+              }}
+            >
+              <span style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", paddingRight: "12px" }}>
+                {previewImageModal.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreviewImageModal(null)}
+                title="Close"
+                style={{
+                  border: "none",
+                  background: "#e2e8f0",
+                  color: "#0f172a",
+                  width: "28px",
+                  height: "28px",
+                  borderRadius: "50%",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ padding: "16px", display: "flex", justifyContent: "center", alignItems: "center", background: "#f1f5f9" }}>
+              {previewImageModal.src.startsWith("data:application/pdf") || previewImageModal.src.toLowerCase().endsWith(".pdf") ? (
+                <iframe
+                  src={previewImageModal.src}
+                  title={previewImageModal.name}
+                  style={{ width: "100%", height: "65vh", border: "none", borderRadius: "8px", background: "#fff" }}
+                />
+              ) : (
+                <img
+                  src={previewImageModal.src}
+                  alt={previewImageModal.name}
+                  style={{ maxWidth: "100%", maxHeight: "65vh", objectFit: "contain", borderRadius: "8px" }}
+                />
+              )}
+            </div>
           </div>
         </div>
       )}
