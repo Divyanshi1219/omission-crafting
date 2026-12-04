@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
 import api from "../api";
 import "./StagingRoomAgeingChart.css";
 
@@ -152,13 +151,6 @@ export default function StagingRoomAgeingChart({ leads = [] }) {
             <div className="card-count red">{passed7DaysCount}</div>
             <div className="card-subtext">Orders passed 7 days staging limit</div>
           </div>
-
-          <div className="card-footer">
-            <span className="card-action-link">
-              <span>View in Table</span>
-              <ArrowRight size={13} className="action-arrow" />
-            </span>
-          </div>
         </div>
 
         {/* Card 2: Warning (> 5 Days) */}
@@ -188,13 +180,6 @@ export default function StagingRoomAgeingChart({ leads = [] }) {
             <div className="card-count amber">{warningCount}</div>
             <div className="card-subtext">Approaching 7-day return limit</div>
           </div>
-
-          <div className="card-footer">
-            <span className="card-action-link">
-              <span>View in Table</span>
-              <ArrowRight size={13} className="action-arrow" />
-            </span>
-          </div>
         </div>
 
         {/* Card 3: Normal (≤ 5 Days) */}
@@ -223,13 +208,6 @@ export default function StagingRoomAgeingChart({ leads = [] }) {
           <div className="card-body">
             <div className="card-count green">{normalCount}</div>
             <div className="card-subtext">Within standard staging SLA</div>
-          </div>
-
-          <div className="card-footer">
-            <span className="card-action-link">
-              <span>View in Table</span>
-              <ArrowRight size={13} className="action-arrow" />
-            </span>
           </div>
         </div>
       </div>

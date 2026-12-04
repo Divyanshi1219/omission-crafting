@@ -2050,10 +2050,8 @@ export default function InventoryManagement() {
   // =========================================================================
   return (
     <div className="erp-inventory-view">
-      {/* Top Header Row (Screenshot 2: Inventory Title + Import, Export, + Add Product) */}
+      {/* Top Header Row (Import, Export, + Add Product) */}
       <div className="erp-inv-header">
-        <h1 className="erp-inv-title">Inventory</h1>
-
         <div className="erp-inv-header-actions">
           <button
             className="btn-outline-action"

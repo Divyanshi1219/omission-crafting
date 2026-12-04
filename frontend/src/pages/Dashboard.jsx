@@ -2461,7 +2461,6 @@ function Dashboard() {
               {
                 key: "dtf",
                 title: "DTF Pending",
-                pillText: "In Progress",
                 accentClass: "dtf",
                 icon: Layers,
                 data: ceoPendingPipelineStats.dtf,
@@ -2469,7 +2468,6 @@ function Dashboard() {
               {
                 key: "stock",
                 title: "Stock Pending",
-                pillText: "In Progress",
                 accentClass: "stock",
                 icon: Warehouse,
                 data: ceoPendingPipelineStats.stock,
@@ -2477,7 +2475,6 @@ function Dashboard() {
               {
                 key: "printing",
                 title: "Printing Pending",
-                pillText: "In Progress",
                 accentClass: "printing",
                 icon: Printer,
                 data: ceoPendingPipelineStats.printing,
@@ -2535,9 +2532,11 @@ function Dashboard() {
                           </div>
                           <h3 className="ceo-pending-title">{card.title}</h3>
                         </div>
-                        <span className={`ceo-pending-status-pill ${card.accentClass}`}>
-                          {card.pillText}
-                        </span>
+                        {card.pillText && (
+                          <span className={`ceo-pending-status-pill ${card.accentClass}`}>
+                            {card.pillText}
+                          </span>
+                        )}
                       </div>
 
                       <div

@@ -60,6 +60,10 @@
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.07);
 }
 
+.staging-stat-card:active {
+  transform: translateY(-1px);
+}
+
 .staging-stat-card.critical:hover {
   border-color: #fca5a5;
   border-top-color: #dc2626;
@@ -202,37 +206,6 @@
   line-height: 1.3;
 }
 
-/* Card Footer */
-.card-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  padding-top: 8px;
-  border-top: 1px solid #f1f5f9;
-}
-
-.card-action-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2563eb;
-  transition: all 0.2s ease;
-}
-
-.staging-stat-card:hover .card-action-link {
-  color: #1d4ed8;
-}
-
-.action-arrow {
-  transition: transform 0.2s ease;
-}
-
-.staging-stat-card:hover .action-arrow {
-  transform: translateX(3px);
-}
-
 /* ==========================================================================
    Dark Mode Support
    ========================================================================== */
@@ -284,18 +257,6 @@
 
 .app.dark .card-subtext {
   color: #94a3b8;
-}
-
-.app.dark .card-footer {
-  border-top-color: rgba(255, 255, 255, 0.06);
-}
-
-.app.dark .card-action-link {
-  color: #60a5fa;
-}
-
-.app.dark .staging-stat-card:hover .card-action-link {
-  color: #93c5fd;
 }
 
 .app.dark .card-status-badge.critical {
