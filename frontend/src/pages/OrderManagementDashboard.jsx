@@ -57,7 +57,6 @@ const PARTIAL_STAGES = [
 
 const COMPLETE_STAGES = [
   { key: 'order', shortLabel: 'Review', fullLabel: 'Review', path: '/order/complete/order' },
-  { key: 'dtf-pending', shortLabel: ['DTF', 'Pending'], fullLabel: 'DTF Pending', path: '/order/complete/dtf-pending' },
   { key: 'stock', shortLabel: 'Stock', fullLabel: 'Stock', path: '/order/complete/stock' },
   { key: 'printing', shortLabel: 'Printing', fullLabel: 'Printing', path: '/order/complete/printing' },
   { key: 'quality-check', shortLabel: ['Quality', 'Check'], fullLabel: 'Quality Check', path: '/order/complete/quality-check' },

@@ -11,6 +11,23 @@ const clearLeadsCache = () => {
   leadsCache.clear();
 };
 
+const mergeStageAttachments = (existingObj, incomingObj) => {
+  const existingMap = existingObj?.stageAttachments || {};
+  const incomingMap = incomingObj?.stageAttachments || {};
+  const mergedMap = { ...existingMap };
+  for (const [batchKey, stageMap] of Object.entries(incomingMap)) {
+    mergedMap[batchKey] = {
+      ...(existingMap[batchKey] || {}),
+      ...(stageMap || {}),
+    };
+  }
+  return {
+    ...(existingObj || {}),
+    ...(incomingObj || {}),
+    ...(Object.keys(mergedMap).length > 0 ? { stageAttachments: mergedMap } : {}),
+  };
+};
+
 // Automatically bust cache whenever any write/update/delete operation is performed
 router.use((req, res, next) => {
   if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
@@ -1323,12 +1340,19 @@ router.patch("/:id/stock-task", async (req, res) => {
     }
 
     if (stockTaskData) {
-      lead.stockTaskData = { ...(lead.stockTaskData || {}), ...stockTaskData };
+      lead.stockTaskData = mergeStageAttachments(lead.stockTaskData, stockTaskData);
       if (targetAssignedTo !== undefined) {
         lead.stockTaskData.assignedTo = targetAssignedTo;
       }
       if (comment) lead.stockTaskData.note = comment;
       lead.markModified("stockTaskData");
+
+      if (stage === "ready_to_pick" && stockTaskData.stageAttachments) {
+        lead.stockHandoverData = mergeStageAttachments(lead.stockHandoverData, {
+          stageAttachments: stockTaskData.stageAttachments,
+        });
+        lead.markModified("stockHandoverData");
+      }
     }
 
     const actorName = author || "Elena Rostova";
@@ -1537,7 +1561,7 @@ router.patch("/:id/production-task", async (req, res) => {
     }
 
     if (productionTaskData) {
-      lead.productionTaskData = { ...(lead.productionTaskData || {}), ...productionTaskData };
+      lead.productionTaskData = mergeStageAttachments(lead.productionTaskData, productionTaskData);
       if (targetAssignedTo !== undefined) {
         lead.productionTaskData.assignedTo = targetAssignedTo;
       }
@@ -2300,9 +2324,11 @@ router.patch("/:id/coordinator-handover", async (req, res) => {
       const normCoordOrderStage = (lead.orderStage || "").toLowerCase().trim();
       const isPartialOrd = normCoordOrderStage === "partial";
       const isCompleteOrd = normCoordOrderStage === "complete";
+      const handoverWithoutNested = { ...(handoverData || {}) };
+      delete handoverWithoutNested.stageAttachments;
       lead.stockTaskData = {
         ...(lead.stockTaskData || {}),
-        ...(handoverData || {}),
+        ...handoverWithoutNested,
         ...(isPartialOrd && Array.isArray(handoverData?.readyToPickAttachments) ? { partialReadyToPickAttachments: handoverData.readyToPickAttachments } : {}),
         ...(isCompleteOrd && Array.isArray(handoverData?.readyToPickAttachments) ? { completeReadyToPickAttachments: handoverData.readyToPickAttachments } : {}),
         ...(targetAssignedTo !== undefined ? { assignedTo: targetAssignedTo } : {}),
@@ -2310,11 +2336,12 @@ router.patch("/:id/coordinator-handover", async (req, res) => {
       };
       lead.markModified("stockTaskData");
 
+      const mergedHandoverBase = mergeStageAttachments(lead.stockHandoverData, handoverData?.stageAttachments ? { stageAttachments: handoverData.stageAttachments } : {});
       lead.stockHandoverData = {
-        ...(lead.stockHandoverData || {}),
+        ...mergedHandoverBase,
         verificationToStaging: {
           ...(lead.stockHandoverData?.verificationToStaging || {}),
-          ...(handoverData || {}),
+          ...handoverWithoutNested,
           note: comment || handoverData?.note || "",
           updatedAt: new Date(),
         },
@@ -2346,11 +2373,14 @@ router.patch("/:id/coordinator-handover", async (req, res) => {
       }
     } else if (route === "staging-to-printing") {
       const existingStagingHandover = lead.stockHandoverData?.stagingToPrinting || {};
+      const handoverWithoutNested = { ...(handoverData || {}) };
+      delete handoverWithoutNested.stageAttachments;
+      const mergedHandoverBase = mergeStageAttachments(lead.stockHandoverData, handoverData?.stageAttachments ? { stageAttachments: handoverData.stageAttachments } : {});
       lead.stockHandoverData = {
-        ...(lead.stockHandoverData || {}),
+        ...mergedHandoverBase,
         stagingToPrinting: {
           ...existingStagingHandover,
-          ...(handoverData || {}),
+          ...handoverWithoutNested,
           note: comment || handoverData?.note || existingStagingHandover.note || "",
           updatedAt: new Date(),
         },
@@ -2404,8 +2434,7 @@ router.patch("/:id/coordinator-handover", async (req, res) => {
       }
     } else if (route === "logo-cutting-to-printing") {
       lead.productionHandoverData = {
-        ...(lead.productionHandoverData || {}),
-        ...(handoverData || {}),
+        ...mergeStageAttachments(lead.productionHandoverData, handoverData),
         ...(targetAssignedTo !== undefined ? { assignedTo: targetAssignedTo } : {}),
         note: comment || handoverData?.note || lead.productionHandoverData?.note || "",
         updatedAt: new Date(),

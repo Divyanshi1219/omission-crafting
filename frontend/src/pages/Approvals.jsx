@@ -42,6 +42,12 @@ import {
 import api from "../api";
 import { useAuth } from "../context/AuthContext";
 import { getAllEmployeeNames, getStaticEmployeeNames } from "../utils/employeeList";
+import StageAttachmentField from "../components/StageAttachmentField";
+import {
+  getBatchKey,
+  getStageAttachmentList,
+  buildStageAttachmentPatch,
+} from "../utils/stageAttachments";
 import "./Approvals.css";
 import "./Tasks/TasksPage.css";
 
@@ -552,6 +558,27 @@ export default function Approvals({ defaultTab = "all" }) {
       });
 
       setStockAssignedTo(selectedOrder.stockTaskData?.assignedTo || selectedOrder.assignedTo || "");
+
+      // Initialize per-stage attachment states cleanly for the active batch (sample / partial / complete)
+      const activeBatchKey = getBatchKey(selectedOrder);
+      setStockVerificationAttachments(
+        getStageAttachmentList(selectedOrder.stockTaskData, activeBatchKey, "verification")
+      );
+      setCoordVerificationToStagingAttachments(
+        getStageAttachmentList(selectedOrder.stockHandoverData, activeBatchKey, "verificationToStaging")
+      );
+      setStockStagingRoomAttachments(
+        getStageAttachmentList(selectedOrder.stockTaskData, activeBatchKey, "stagingRoom")
+      );
+      setCoordStagingToPrintingAttachments(
+        getStageAttachmentList(selectedOrder.stockHandoverData, activeBatchKey, "stagingToPrinting")
+      );
+      setProdLogoPrintingAttachments(
+        getStageAttachmentList(selectedOrder.productionTaskData, activeBatchKey, "logoPrinting")
+      );
+      setProdLogoCuttingAttachments(
+        getStageAttachmentList(selectedOrder.productionTaskData, activeBatchKey, "logoCutting")
+      );
     }
   }, [selectedOrder]);
 
@@ -562,6 +589,14 @@ export default function Approvals({ defaultTab = "all" }) {
   const [readyToPickReceived, setReadyToPickReceived] = useState("yes"); // "yes" | "no"
   const [readyToPickAttachments, setReadyToPickAttachments] = useState([]); // [{ name, url, size, type }]
   const [readyToPickNotReceivedCount, setReadyToPickNotReceivedCount] = useState("");
+
+  // Per-stage attachments scoped by active batch (sample / partial / complete)
+  const [stockVerificationAttachments, setStockVerificationAttachments] = useState([]);
+  const [coordVerificationToStagingAttachments, setCoordVerificationToStagingAttachments] = useState([]);
+  const [stockStagingRoomAttachments, setStockStagingRoomAttachments] = useState([]);
+  const [coordStagingToPrintingAttachments, setCoordStagingToPrintingAttachments] = useState([]);
+  const [prodLogoPrintingAttachments, setProdLogoPrintingAttachments] = useState([]);
+  const [prodLogoCuttingAttachments, setProdLogoCuttingAttachments] = useState([]);
 
   // Staging room state
   const [stagingSampleCorrect, setStagingSampleCorrect] = useState("yes"); // "yes" | "no"
@@ -1390,6 +1425,11 @@ export default function Approvals({ defaultTab = "all" }) {
 
       setSubmittingAction(true);
       try {
+        const activeBatchKey = getBatchKey(selectedOrder);
+        const prodAttachmentKey = activeProdStage === "logo_printing" ? "logoPrinting" : "logoCutting";
+        const prodAttachmentFiles = activeProdStage === "logo_printing"
+          ? prodLogoPrintingAttachments
+          : prodLogoCuttingAttachments;
         const payload = {
           action: actionType,
           stage: activeProdStage,
@@ -1407,6 +1447,12 @@ export default function Approvals({ defaultTab = "all" }) {
             sampleLogosCount: Number(prodForm.sampleLogosCount) || 0,
             note: prodForm.note.trim(),
             assignedTo: prodForm.assignedTo || selectedOrder?.assignedTo || "",
+            ...buildStageAttachmentPatch(
+              selectedOrder?.productionTaskData,
+              activeBatchKey,
+              prodAttachmentKey,
+              prodAttachmentFiles
+            ),
           }
         };
 
@@ -1466,21 +1512,34 @@ export default function Approvals({ defaultTab = "all" }) {
 
       setSubmittingAction(true);
       try {
+        const activeBatchKey = getBatchKey(selectedOrder);
         const handoverData =
           resolvedCoordRoute === "staging-to-printing"
             ? {
                 receivedFromStaging: readyToPickReceived === "yes",
-                attachments: readyToPickReceived === "yes" ? readyToPickAttachments : [],
+                attachments: coordStagingToPrintingAttachments,
                 notReceivedCount: readyToPickReceived === "no" ? (Number(readyToPickNotReceivedCount) || 0) : 0,
                 note: stockNote.trim(),
                 assignedTo: stockAssignedTo || selectedOrder?.assignedTo || "",
+                ...buildStageAttachmentPatch(
+                  selectedOrder?.stockHandoverData,
+                  activeBatchKey,
+                  "stagingToPrinting",
+                  coordStagingToPrintingAttachments
+                ),
               }
             : {
                 readyToPickReceived: readyToPickReceived === "yes",
-                readyToPickAttachments: readyToPickReceived === "yes" ? readyToPickAttachments : [],
+                readyToPickAttachments: coordVerificationToStagingAttachments,
                 readyToPickNotReceivedCount: readyToPickReceived === "no" ? (Number(readyToPickNotReceivedCount) || 0) : 0,
                 note: stockNote.trim(),
                 assignedTo: stockAssignedTo || selectedOrder?.assignedTo || "",
+                ...buildStageAttachmentPatch(
+                  selectedOrder?.stockHandoverData,
+                  activeBatchKey,
+                  "verificationToStaging",
+                  coordVerificationToStagingAttachments
+                ),
               };
 
         const res = await api.patch(`/api/leads/${orderId}/coordinator-handover`, {
@@ -1594,6 +1653,7 @@ export default function Approvals({ defaultTab = "all" }) {
             }
           }
 
+          const activeBatchKey = getBatchKey(selectedOrder);
           payload = {
             action: actionType,
             stage: "verification",
@@ -1608,6 +1668,12 @@ export default function Approvals({ defaultTab = "all" }) {
               verificationSubmitted: actionType === "submit",
               verifiedAt: new Date(),
               assignedTo: stockAssignedTo || selectedOrder?.assignedTo || "",
+              ...buildStageAttachmentPatch(
+                selectedOrder?.stockTaskData,
+                activeBatchKey,
+                "verification",
+                stockVerificationAttachments
+              ),
             }
           };
         } else if (activeStage === "ready_to_pick") {
@@ -1624,6 +1690,7 @@ export default function Approvals({ defaultTab = "all" }) {
 
           const isPartial = selectedOrder?.orderStage === "partial" || String(selectedOrder?.currentStageId || selectedOrder?.stageId || "").startsWith("PRT");
           const isComplete = selectedOrder?.orderStage === "complete" || String(selectedOrder?.currentStageId || selectedOrder?.stageId || "").startsWith("CMP");
+          const activeBatchKey = getBatchKey(selectedOrder);
           payload = {
             action: actionType,
             stage: "ready_to_pick",
@@ -1632,13 +1699,19 @@ export default function Approvals({ defaultTab = "all" }) {
             assignedTo: stockAssignedTo || selectedOrder?.assignedTo || "",
             stockTaskData: {
               readyToPickReceived: readyToPickReceived === "yes",
-              readyToPickAttachments: readyToPickReceived === "yes" ? readyToPickAttachments : [],
-              ...(isPartial ? { partialReadyToPickAttachments: readyToPickReceived === "yes" ? readyToPickAttachments : [] } : {}),
-              ...(isComplete ? { completeReadyToPickAttachments: readyToPickReceived === "yes" ? readyToPickAttachments : [] } : {}),
+              readyToPickAttachments: coordVerificationToStagingAttachments,
+              ...(isPartial ? { partialReadyToPickAttachments: coordVerificationToStagingAttachments } : {}),
+              ...(isComplete ? { completeReadyToPickAttachments: coordVerificationToStagingAttachments } : {}),
               readyToPickNotReceivedCount: readyToPickReceived === "no" ? (Number(readyToPickNotReceivedCount) || 0) : 0,
               readyToPickSubmitted: actionType === "submit",
               readyToPickAt: new Date(),
               assignedTo: stockAssignedTo || selectedOrder?.assignedTo || "",
+              ...buildStageAttachmentPatch(
+                selectedOrder?.stockTaskData,
+                activeBatchKey,
+                "verificationToStaging",
+                coordVerificationToStagingAttachments
+              ),
             }
           };
         } else if (activeStage === "staging_room") {
@@ -1653,6 +1726,7 @@ export default function Approvals({ defaultTab = "all" }) {
             return;
           }
 
+          const activeBatchKey = getBatchKey(selectedOrder);
           payload = {
             action: actionType,
             stage: "staging_room",
@@ -1665,6 +1739,12 @@ export default function Approvals({ defaultTab = "all" }) {
               stagingSubmitted: actionType === "submit",
               stagingApprovedAt: new Date(),
               assignedTo: stockAssignedTo || selectedOrder?.assignedTo || "",
+              ...buildStageAttachmentPatch(
+                selectedOrder?.stockTaskData,
+                activeBatchKey,
+                "stagingRoom",
+                stockStagingRoomAttachments
+              ),
             }
           };
         }
@@ -4629,6 +4709,29 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                       </table>
                     </div>
 
+                    {/* STOCK VERIFICATION ATTACHMENTS (DTF & Embroidery) */}
+                    {activeStockStage === "verification" && (
+                      <div
+                        style={{
+                          marginTop: "14px",
+                          paddingTop: "12px",
+                          borderTop: "1px solid #e2e8f0"
+                        }}
+                      >
+                        <StageAttachmentField
+                          showPrevious={false}
+                          showUpload={true}
+                          readOnly={isViewOnlyStock}
+                          attachments={stockVerificationAttachments}
+                          uploadLabel="Verification Attachments (Optional):"
+                          inputId="stockVerificationUploadInput"
+                          onAddFiles={(files) => setStockVerificationAttachments((prev) => [...prev, ...files])}
+                          onRemoveFile={(idx) => setStockVerificationAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                          onPreview={openAttachmentPreview}
+                        />
+                      </div>
+                    )}
+
                     {/* READY TO PICK CLEARANCE & MULTI-FILE ATTACHMENT */}
                     {(activeStockStage === "ready_to_pick" || isCoordinator) && (
                       <div
@@ -4812,99 +4915,55 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                           )}
                         </div>
 
-                        {/* IF YES: Multi-file attachment option */}
-                        {readyToPickReceived === "yes" && (
-                          <div style={{ marginTop: "16px" }}>
-                            <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#475569", marginBottom: "8px" }}>
-                              {isPartial ? "Partial Batch Attachments:" : isComplete ? "Complete Batch Attachments:" : "Sample Attachments:"}
-                            </label>
-                            {!isViewOnlyStock && (
-                              <div style={{ marginBottom: "12px" }}>
-                                <input
-                                  type="file"
-                                  id="multiSampleUploadInput"
-                                  multiple
-                                  onChange={handleMultiFileUpload}
-                                  style={{ display: "none" }}
-                                />
-                                <label
-                                  htmlFor="multiSampleUploadInput"
-                                  style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "8px",
-                                    padding: "8px 16px",
-                                    borderRadius: "6px",
-                                    border: "1px solid #cbd5e1",
-                                    background: "#ffffff",
-                                    color: "#0f172a",
-                                    fontSize: "13.5px",
-                                    fontWeight: 500,
-                                    cursor: "pointer"
-                                  }}
-                                >
-                                  <Upload size={15} />
-                                  Upload Files
-                                </label>
-                              </div>
-                            )}
+                        {/* PER-STAGE ATTACHMENTS: Strict next-stage visibility + upload for next stage */}
+                        {(() => {
+                          const isStagingToPrint =
+                            isCoordinator &&
+                            (searchParams.get("route") === "staging-to-printing" ||
+                              coordHandoverInfo.route === "staging-to-printing");
+                          const isEmb = isOrderEmbroidery(selectedOrder) || currentTaskTab.startsWith("embroidery-");
+                          const currFiles = isStagingToPrint
+                            ? coordStagingToPrintingAttachments
+                            : coordVerificationToStagingAttachments;
 
-                            {/* Render Attached Files */}
-                            {readyToPickAttachments.length > 0 ? (
-                              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
-                                {readyToPickAttachments.map((file, fIdx) => (
-                                  <div
-                                    key={fIdx}
-                                    style={{
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      gap: "8px",
-                                      padding: "6px 12px",
-                                      borderRadius: "6px",
-                                      background: "#ffffff",
-                                      border: "1px solid #cbd5e1",
-                                      fontSize: "13px",
-                                      color: "#1e293b"
-                                    }}
-                                  >
-                                    <Paperclip size={14} color="#64748b" />
-                                    <button
-                                      type="button"
-                                      onClick={() => openAttachmentPreview(file.url, file.name)}
-                                      style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer", color: "#2563eb", textDecoration: "underline", fontWeight: 500, maxWidth: "220px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "13px" }}
-                                      title={file.name}
-                                    >
-                                      {file.name}
-                                    </button>
-                                    <span style={{ color: "#94a3b8", fontSize: "11.5px" }}>({file.size})</span>
-                                    {!isViewOnlyStock && (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRemoveReadyToPickAttachment(fIdx)}
-                                        style={{
-                                          background: "none",
-                                          border: "none",
-                                          padding: "2px",
-                                          cursor: "pointer",
-                                          color: "#94a3b8",
-                                          display: "flex",
-                                          alignItems: "center"
-                                        }}
-                                        title="Remove file"
-                                      >
-                                        <X size={14} />
-                                      </button>
-                                    )}
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <span style={{ fontSize: "13px", color: "#94a3b8" }}>
-                                No files attached.
-                              </span>
-                            )}
-                          </div>
-                        )}
+                          return (
+                            <StageAttachmentField
+                              showPrevious={true}
+                              previousLabel={
+                                isStagingToPrint
+                                  ? (isEmb ? "Attachments from Embroidery Staging Room:" : "Attachments from Stock Staging Room:")
+                                  : "Attachments from Stock Verification:"
+                              }
+                              previousAttachments={
+                                isStagingToPrint ? stockStagingRoomAttachments : stockVerificationAttachments
+                              }
+                              showUpload={true}
+                              readOnly={isViewOnlyStock}
+                              attachments={currFiles}
+                              uploadLabel={
+                                isCoordinator
+                                  ? "Coordinator Handover Attachments (Optional):"
+                                  : "From Stock Attachments (Optional):"
+                              }
+                              inputId={isStagingToPrint ? "coordStagingToPrintUploadInput" : "coordVerifToStagingUploadInput"}
+                              onAddFiles={(files) => {
+                                if (isStagingToPrint) {
+                                  setCoordStagingToPrintingAttachments((prev) => [...prev, ...files]);
+                                } else {
+                                  setCoordVerificationToStagingAttachments((prev) => [...prev, ...files]);
+                                }
+                              }}
+                              onRemoveFile={(idx) => {
+                                if (isStagingToPrint) {
+                                  setCoordStagingToPrintingAttachments((prev) => prev.filter((_, i) => i !== idx));
+                                } else {
+                                  setCoordVerificationToStagingAttachments((prev) => prev.filter((_, i) => i !== idx));
+                                }
+                              }}
+                              onPreview={openAttachmentPreview}
+                            />
+                          );
+                        })()}
 
                         {/* IF NO: How many not received */}
                         {readyToPickReceived === "no" && (
@@ -4955,47 +5014,24 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                           gap: "18px"
                         }}
                       >
-                        {/* Attachments */}
-                        <div>
-                          <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#475569", marginBottom: "8px" }}>
-                            {isPartial ? "Partial Batch Attachments:" : isComplete ? "Complete Batch Attachments:" : "Sample Attachments:"}
-                          </label>
-                          {readyToPickAttachments.length > 0 ? (
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
-                              {readyToPickAttachments.map((file, fIdx) => (
-                                <button
-                                  key={fIdx}
-                                  type="button"
-                                  onClick={() => openAttachmentPreview(file.url, file.name)}
-                                  style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "8px",
-                                    padding: "6px 12px",
-                                    borderRadius: "6px",
-                                    background: "#ffffff",
-                                    border: "1px solid #cbd5e1",
-                                    fontSize: "13px",
-                                    color: "#2563eb",
-                                    cursor: "pointer",
-                                    fontWeight: 500
-                                  }}
-                                  title={file.name}
-                                >
-                                  <Paperclip size={14} color="#64748b" />
-                                  <span style={{ maxWidth: "220px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                    {file.name}
-                                  </span>
-                                  <span style={{ color: "#94a3b8", fontSize: "11.5px" }}>({file.size})</span>
-                                </button>
-                              ))}
-                            </div>
-                          ) : (
-                            <span style={{ fontSize: "13px", color: "#94a3b8" }}>
-                              No sample attachments.
-                            </span>
-                          )}
-                        </div>
+                        {/* Attachments: Show only previous stage (Coordinator / From Stock) + upload for Staging Room */}
+                        <StageAttachmentField
+                          showPrevious={true}
+                          previousLabel={
+                            isOrderEmbroidery(selectedOrder) || currentTaskTab === "embroidery-staging-room"
+                              ? "Attachments from From Stock:"
+                              : "Attachments from Coordinator (From Verification to Staging Room):"
+                          }
+                          previousAttachments={coordVerificationToStagingAttachments}
+                          showUpload={true}
+                          readOnly={isViewOnlyStock}
+                          attachments={stockStagingRoomAttachments}
+                          uploadLabel="Staging Room Attachments (Optional):"
+                          inputId="stockStagingRoomUploadInput"
+                          onAddFiles={(files) => setStockStagingRoomAttachments((prev) => [...prev, ...files])}
+                          onRemoveFile={(idx) => setStockStagingRoomAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                          onPreview={openAttachmentPreview}
+                        />
 
                         {/* Staging Room Verification Box */}
                         <div>
@@ -5676,6 +5712,21 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                           )}
                         </div>
                       </div>
+
+                      {/* Logo Printing Upload Attachments (visible in Logo Cutting) */}
+                      {(activeProdStage === "logo_printing" || currentTaskTab === "logo-printing") && (
+                        <StageAttachmentField
+                          showPrevious={false}
+                          showUpload={true}
+                          readOnly={isViewOnlyProd || activeProdStage !== "logo_printing"}
+                          attachments={prodLogoPrintingAttachments}
+                          uploadLabel="Logo Printing Attachments (Optional):"
+                          inputId="prodLogoPrintingUploadInput"
+                          onAddFiles={(files) => setProdLogoPrintingAttachments((prev) => [...prev, ...files])}
+                          onRemoveFile={(idx) => setProdLogoPrintingAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                          onPreview={openAttachmentPreview}
+                        />
+                      )}
                     </div>
 
                     {/* STAGE 2: LOGO CUTTING SECTION */}
@@ -5830,6 +5881,21 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                             )}
                           </div>
                         </div>
+
+                        {/* Logo Cutting: View Logo Printing attachments + upload Logo Cutting attachments */}
+                        <StageAttachmentField
+                          showPrevious={true}
+                          previousLabel="Attachments from Logo Printing:"
+                          previousAttachments={prodLogoPrintingAttachments}
+                          showUpload={true}
+                          readOnly={isViewOnlyProd || activeProdStage !== "logo_cutting"}
+                          attachments={prodLogoCuttingAttachments}
+                          uploadLabel="Logo Cutting Attachments (Optional):"
+                          inputId="prodLogoCuttingUploadInput"
+                          onAddFiles={(files) => setProdLogoCuttingAttachments((prev) => [...prev, ...files])}
+                          onRemoveFile={(idx) => setProdLogoCuttingAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                          onPreview={openAttachmentPreview}
+                        />
                       </div>
                     )}
 

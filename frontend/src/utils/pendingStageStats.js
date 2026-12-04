@@ -126,44 +126,67 @@ export const computePendingStageStats = (leadsList = []) => {
     if (isOrderEmbroidery(l)) return;
     if (appStatus === "referred back" || leadAppr === "referred back") return;
 
-    const isPrePrinting = ["dtf-pending", "stock", "ready-to-pick"].includes(normSub);
+    // Exclude orders still pending Lead Manager approval (e.g. Sample orders in "order" subStage before Lead Manager approves)
+    // Partial & Complete orders and orders past "order" / approved by Lead Manager are visible in Stock & Production Tasks
+    const hasLeadApproval =
+      stageKey === "partial" ||
+      stageKey === "complete" ||
+      leadAppr === "approved" ||
+      (!l.leadApproval && appStatus === "approved") ||
+      normSub !== "order" ||
+      (Array.isArray(l.approvalComments) &&
+        l.approvalComments.some(
+          (c) =>
+            (c?.role || "").toLowerCase().trim() === "lead manager" &&
+            (c?.status || "").toLowerCase().trim() === "approved"
+        ));
 
-    // 1. DTF Pending (irrespective of stage, only where Production/DTF Stage Status is Pending / In Progress)
+    if (!hasLeadApproval) return;
+
+    // 1. DTF Pending (Sample, Partial, Complete — irrespective of sub-stage)
+    // Included whenever Production Lead Manager hasn't approved & completed all task sub-stages (Logo Printing & Logo Cutting)
     const prodStatus = (l.productionApproval?.status || "").toLowerCase().trim();
     const prodTask = (l.productionTaskStage || "").toLowerCase().trim();
+    const isProdAllApproved = prodStatus === "approved" && prodTask === "completed";
     const isDtfPending =
-      isPrePrinting &&
-      prodStatus !== "approved" &&
+      !isProdAllApproved &&
       prodStatus !== "not applicable" &&
-      prodStatus !== "referred back" &&
-      prodTask !== "completed";
+      prodStatus !== "referred back";
 
     if (isDtfPending) {
+      const prodLabel =
+        prodTask === "logo_cutting"
+          ? "Logo Cutting (Pending)"
+          : prodTask === "completed"
+          ? "Production Approval (Pending)"
+          : "Logo Printing (Pending)";
       addToBucket(dtf, stageKey, l, {
-        stageStatus: "In Progress",
-        taskDetail: prodTask === "logo_cutting" ? "Logo Cutting (Pending)" : "Logo Printing (Pending)",
+        stageStatus: "Pending",
+        taskDetail: prodLabel,
       });
     }
 
-    // 2. Stock Pending (across Sample, Partial, Complete where Stock Stage Status is Pending / In Progress)
+    // 2. Stock Pending (Sample, Partial, Complete — irrespective of sub-stage)
+    // Included whenever Stock Room Manager hasn't approved & completed all 3 task sub-stages (Verification, From Stock, Staging Room)
     const stockStatus = (l.stockApproval?.status || "").toLowerCase().trim();
     const stockTask = (l.stockTaskStage || "").toLowerCase().trim();
+    const isStockAllApproved = stockStatus === "approved" && stockTask === "completed";
     const isStockPending =
-      isPrePrinting &&
-      stockStatus !== "approved" &&
+      !isStockAllApproved &&
       stockStatus !== "not applicable" &&
-      stockStatus !== "referred back" &&
-      stockTask !== "completed";
+      stockStatus !== "referred back";
 
     if (isStockPending) {
       const stockLabel =
         stockTask === "staging_room"
           ? "Staging Room (Pending)"
           : stockTask === "ready_to_pick"
-          ? "Ready to Pick (Pending)"
+          ? "From Stock (Pending)"
+          : stockTask === "completed"
+          ? "Stock Approval (Pending)"
           : "Verification (Pending)";
       addToBucket(stock, stageKey, l, {
-        stageStatus: "In Progress",
+        stageStatus: "Pending",
         taskDetail: stockLabel,
       });
     }

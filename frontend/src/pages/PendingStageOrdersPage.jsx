@@ -36,7 +36,7 @@ const TYPE_CONFIG = {
     icon: Printer,
   },
   urgent: {
-    title: "Urgent Orders (Urgency: Yes)",
+    title: "Urgent Orders",
     shortTitle: "Urgent Orders",
     icon: Flame,
   },
@@ -281,7 +281,22 @@ export default function PendingStageOrdersPage() {
                             textTransform: "capitalize",
                           }}
                         >
-                          {(ord.subStage || "order").replace(/-/g, " ")}
+                          {(() => {
+                            const norm = (ord.subStage || "order").toLowerCase().trim().replace(/_/g, "-").replace(/\s+/g, "-");
+                            if (activeType === "stock" && ["dtf-pending", "dtf", "dtf-pending-workspace", "stock"].includes(norm)) {
+                              return "Stock Pending";
+                            }
+                            if (["dtf-pending", "dtf", "dtf-pending-workspace"].includes(norm)) {
+                              return "DTF Pending";
+                            }
+                            if (norm === "ready-to-pick" || norm === "ready-to-pickup") {
+                              return "From Stock";
+                            }
+                            if (norm === "order") {
+                              return "Review";
+                            }
+                            return norm.replace(/-/g, " ");
+                          })()}
                         </div>
                         <div className="ceo-modal-stageid">{ord.taskDetail}</div>
                       </td>

@@ -2461,6 +2461,8 @@ function Dashboard() {
               {
                 key: "dtf",
                 title: "DTF Pending",
+                pillText: "",
+                hidePieces: true,
                 accentClass: "dtf",
                 icon: Layers,
                 data: ceoPendingPipelineStats.dtf,
@@ -2468,6 +2470,8 @@ function Dashboard() {
               {
                 key: "stock",
                 title: "Stock Pending",
+                pillText: "",
+                hidePieces: true,
                 accentClass: "stock",
                 icon: Warehouse,
                 data: ceoPendingPipelineStats.stock,
@@ -2475,6 +2479,8 @@ function Dashboard() {
               {
                 key: "printing",
                 title: "Printing Pending",
+                pillText: "",
+                hidePieces: true,
                 accentClass: "printing",
                 icon: Printer,
                 data: ceoPendingPipelineStats.printing,
@@ -2483,6 +2489,7 @@ function Dashboard() {
                 key: "urgent",
                 title: "Urgent Orders",
                 pillText: "Urgency: Yes",
+                hidePieces: false,
                 accentClass: "urgent",
                 icon: Flame,
                 data: ceoPendingPipelineStats.urgent,
@@ -2547,7 +2554,8 @@ function Dashboard() {
                         <div className="ceo-pending-kpi-main">
                           <span className="ceo-pending-count">{totalCount}</span>
                           <span className="ceo-pending-unit">
-                            {totalCount === 1 ? "Order" : "Orders"} • {totalQty.toLocaleString("en-IN")} pcs
+                            {totalCount === 1 ? "Order" : "Orders"}
+                            {!card.hidePieces && ` • ${totalQty.toLocaleString("en-IN")} pcs`}
                           </span>
                         </div>
                       </div>
@@ -2599,7 +2607,9 @@ function Dashboard() {
                             </span>
                             <span className="ceo-stage-row-right">
                               <strong>{row.stats.count}</strong>
-                              <span className="ceo-stage-pcs">{row.stats.qty.toLocaleString("en-IN")} pcs</span>
+                              {!card.hidePieces && (
+                                <span className="ceo-stage-pcs">{row.stats.qty.toLocaleString("en-IN")} pcs</span>
+                              )}
                               <ChevronRight size={13} className="ceo-stage-arrow" />
                             </span>
                           </button>

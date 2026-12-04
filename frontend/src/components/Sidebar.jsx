@@ -227,7 +227,6 @@ function Sidebar() {
     ? [
         { name: 'All', path: '/order/complete/all' },
         { name: 'Review', path: '/order/complete/order' },
-        { name: 'DTF Pending', path: '/order/complete/dtf-pending' },
         { name: 'Stock', path: '/order/complete/stock' },
         { name: 'From Stock', path: '/order/complete/ready-to-pick' },
         { name: 'From Production', path: '/order/complete/ready-to-pick-production' },
@@ -243,7 +242,6 @@ function Sidebar() {
     : [
         { name: 'All', path: '/order/complete/all' },
         { name: 'Review', path: '/order/complete/order' },
-        { name: 'DTF Pending', path: '/order/complete/dtf-pending' },
         { name: 'Stock', path: '/order/complete/stock' },
         { name: 'Printing', path: '/order/complete/printing' },
         { name: 'Quality Check', path: '/order/complete/quality-check' },

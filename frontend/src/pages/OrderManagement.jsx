@@ -4,6 +4,12 @@ import { LayoutGrid, Plus, Trash2, ArrowLeft, ArrowRight, RotateCcw, AlertCircle
 import api from '../api';
 import { useAuth } from '../context/AuthContext';
 import { getAllEmployeeNames, getStaticEmployeeNames } from '../utils/employeeList';
+import StageAttachmentField from '../components/StageAttachmentField';
+import {
+  getBatchKey,
+  getStageAttachmentList,
+  buildStageAttachmentPatch,
+} from '../utils/stageAttachments';
 import './OrderManagement.css';
 
 const FULL_ORDER_STAGES = [
@@ -90,7 +96,6 @@ const PARTIAL_STAGES = [
 
 const COMPLETE_STAGES = [
   'Review',
-  'DTF Pending',
   'Stock',
   'Printing',
   'Quality Check',
@@ -129,7 +134,6 @@ const SUB_STAGES_BY_ORDER_STAGE = {
   ],
   complete: [
     'Review',
-    'DTF Pending',
     'Stock',
     'Printing',
     'Quality Check',
@@ -163,7 +167,6 @@ const SUB_STAGE_OPTIONS_BY_ORDER_STAGE = {
   ],
   complete: [
     { label: 'Review', slug: 'order' },
-    { label: 'DTF Pending', slug: 'dtf-pending' },
     { label: 'Stock', slug: 'stock' },
     { label: 'Printing', slug: 'printing' },
     { label: 'Quality Check', slug: 'quality-check' },
@@ -413,6 +416,7 @@ const getLeadStageInfo = (item, targetStage, targetSubStage, targetWorkflow = 'd
         : ((normTargetStage === 'sample' || normTargetStage === 'partial' || normTargetStage === 'complete') && normTargetSub === 'ready-to-pick-up')
           ? (itemSub === 'ready-to-pick-up' && !item.printingHandoverComplete)
           : (itemSub === normTargetSub ||
+            (normTargetStage === 'complete' && normTargetSub === 'stock' && itemSub === 'dtf-pending') ||
             ((itemSub === 'staging-room' || itemSub === 'staging-ground') &&
               (normTargetSub === 'staging-room' || normTargetSub === 'staging-ground')) ||
             ((normTargetSub === 'ready-to-pick' || normTargetSub === 'ready-to-pickup') &&
@@ -556,7 +560,7 @@ const STAGE_ROUTE_MAP = {
   '/order/complete/all': 'All',
   '/order/complete/leads': 'Review',
   '/order/complete/order': 'Review',
-  '/order/complete/dtf-pending': 'DTF Pending',
+  '/order/complete/dtf-pending': 'Stock',
   '/order/complete/stock': 'Stock',
   '/order/complete/ready-to-pick': 'From Stock',
   '/order/complete/ready-to-pickup': 'From Stock',
@@ -933,6 +937,8 @@ function OrderManagement() {
     prodSampleNotReceivedCount: '',
     logoReceived: '',
     logoNotReceivedCount: '',
+    coordLogoCuttingAttachments: [],
+    readyToPickUpAttachments: [],
     itemPrinted: 'yes',
     printedCount: 1,
     receivedCount: 1,
@@ -1848,6 +1854,14 @@ function OrderManagement() {
 
                 note: stageNote,
                 assignedTo: initialAssignedTo,
+                coordLogoCuttingAttachments: getStageAttachmentList(
+                  d.productionHandoverData,
+                  getBatchKey(d),
+                  'logoCuttingToPrinting'
+                ),
+                readyToPickUpAttachments: Array.isArray(readyPickupData.attachments)
+                  ? readyPickupData.attachments
+                  : [],
               });
               const q = (d.query || 'lead').toLowerCase();
               setQuery(q);
@@ -2135,6 +2149,7 @@ function OrderManagement() {
           const sSlug = s.toLowerCase().replace(/\s+/g, '-');
           if (sSlug === currentSub) return true;
           if ((currentSub === 'order' || currentSub === 'new' || currentSub === 'leads') && s === 'Review') return true;
+          if (activeStages === COMPLETE_STAGES && currentSub === 'dtf-pending' && s === 'Stock') return true;
           if (currentSub === 'completed-orders' && s === 'Customer Support') return true;
           return false;
         });
@@ -2190,18 +2205,13 @@ function OrderManagement() {
       location.pathname.startsWith('/order/embroidery') ||
       (searchParams.get('from') || '').startsWith('/order/embroidery');
 
-    if (
-      editId &&
-      orderApprovalData &&
-      !isEmb &&
-      (activeDef === 'sample' || activeDef === 'partial')
-    ) {
+    if (editId && orderApprovalData && !isEmb) {
       const currentSub = (orderApprovalData.subStage || subStage || '')
         .toLowerCase()
         .trim()
         .replace(/\s+/g, '-');
 
-      const isPrePrintingParallel = [
+      const isPrePrintingSub = [
         'dtf-pending',
         'dtf',
         'dtf-pending-workspace',
@@ -2210,27 +2220,64 @@ function OrderManagement() {
         'ready-to-pickup',
       ].includes(currentSub);
 
-      if (isPrePrintingParallel) {
-        const isProdDone =
-          orderApprovalData.productionTaskStage === 'completed' &&
-          orderApprovalData.productionApproval?.status === 'Approved' &&
-          orderApprovalData.productionHandoverComplete === true;
+      const isStockApproved =
+        orderApprovalData.stockTaskStage === 'completed' &&
+        orderApprovalData.stockApproval?.status === 'Approved';
+      const isStockHandoverDone = orderApprovalData.stockHandoverComplete === true;
 
-        const isStockDone =
-          orderApprovalData.stockTaskStage === 'completed' &&
-          orderApprovalData.stockApproval?.status === 'Approved' &&
-          orderApprovalData.stockHandoverComplete === true;
+      if (activeDef === 'complete') {
+        const isCompletePrePrinting =
+          isPrePrintingSub ||
+          (currentSub === 'order' && orderApprovalData.leadApproval?.status === 'Approved');
+        if (isCompletePrePrinting) {
+          if (!isStockApproved || !isStockHandoverDone) {
+            return new Set(['Stock']);
+          }
+          return new Set(['Printing']);
+        }
+      } else if (activeDef === 'sample' || activeDef === 'partial') {
+        if (isPrePrintingSub) {
+          const isProdApproved =
+            orderApprovalData.productionTaskStage === 'completed' &&
+            orderApprovalData.productionApproval?.status === 'Approved';
+          const isProdHandoverDone = orderApprovalData.productionHandoverComplete === true;
 
-        if (!isProdDone && !isStockDone) {
-          return new Set(['DTF Pending', 'Stock']);
+          if (!isProdApproved && !isStockApproved) {
+            return new Set(['DTF Pending', 'Stock']);
+          }
+          if (isProdApproved && !isStockApproved) {
+            return new Set(['Stock']);
+          }
+          if (!isProdApproved && isStockApproved) {
+            return new Set(['DTF Pending']);
+          }
+
+          // Both DTF and Stock have approved their tasks
+          if (isProdHandoverDone && isStockHandoverDone) {
+            return new Set(['Printing']);
+          }
+
+          // Waiting on Coordinator: highlight whichever of DTF Pending or Stock was approved last
+          const getApprovalMs = (approvalObj, logMatcher) => {
+            if (approvalObj?.updatedAt) {
+              const ms = new Date(approvalObj.updatedAt).getTime();
+              if (!Number.isNaN(ms) && ms > 0) return ms;
+            }
+            const logs = Array.isArray(orderApprovalData.activityLogs) ? orderApprovalData.activityLogs : [];
+            let latest = 0;
+            logs.forEach((lg) => {
+              if (logMatcher.test(String(lg?.action || '')) && lg?.timestamp) {
+                const t = new Date(lg.timestamp).getTime();
+                if (!Number.isNaN(t) && t > latest) latest = t;
+              }
+            });
+            return latest;
+          };
+
+          const prodMs = getApprovalMs(orderApprovalData.productionApproval, /Task 2|Production.*Approved/i);
+          const stockMs = getApprovalMs(orderApprovalData.stockApproval, /Task 1|Stock Room Approved/i);
+          return prodMs >= stockMs ? new Set(['DTF Pending']) : new Set(['Stock']);
         }
-        if (isProdDone && !isStockDone) {
-          return new Set(['Stock']);
-        }
-        if (!isProdDone && isStockDone) {
-          return new Set(['DTF Pending']);
-        }
-        return new Set(['Printing']);
       }
     }
 
@@ -2934,6 +2981,12 @@ function OrderManagement() {
               logoReceived: stageForm.logoReceived,
               logoNotReceivedCount: stageForm.logoReceived === 'no' ? (Number(stageForm.logoNotReceivedCount) || 0) : 0,
               note: stageForm.note.trim(),
+              ...buildStageAttachmentPatch(
+                lead.productionHandoverData,
+                getBatchKey(lead),
+                'logoCuttingToPrinting',
+                stageForm.coordLogoCuttingAttachments || []
+              ),
             },
           });
 
@@ -3063,6 +3116,7 @@ function OrderManagement() {
               verifiedPickupCount: finalStagingPcs,
               stagingCount: finalStagingPcs,
               pickupStatus: stageForm.stageStatus || 'Complete',
+              attachments: Array.isArray(stageForm.readyToPickUpAttachments) ? stageForm.readyToPickUpAttachments : [],
               note: stageForm.note,
             };
           } else if (currentSub === 'staging-ground' || currentSub === 'staging-room') {
@@ -3129,6 +3183,7 @@ function OrderManagement() {
               verifiedPickupCount: finalStagingPcs,
               stagingCount: finalStagingPcs,
               pickupStatus: stageForm.stageStatus || 'Complete',
+              attachments: Array.isArray(stageForm.readyToPickUpAttachments) ? stageForm.readyToPickUpAttachments : [],
               note: stageForm.note,
             };
           } else if (currentSub === 'staging-room') {
@@ -3194,6 +3249,7 @@ function OrderManagement() {
               verifiedPickupCount: finalStagingPcs,
               stagingCount: finalStagingPcs,
               pickupStatus: stageForm.stageStatus || 'Complete',
+              attachments: Array.isArray(stageForm.readyToPickUpAttachments) ? stageForm.readyToPickUpAttachments : [],
               note: stageForm.note,
             };
           } else if (currentSub === 'staging-room' || currentSub === 'staging-ground') {
@@ -3337,6 +3393,7 @@ function OrderManagement() {
               verifiedPickupCount: finalStagingPcs,
               stagingCount: finalStagingPcs,
               pickupStatus: stageForm.stageStatus || 'Complete',
+              attachments: Array.isArray(stageForm.readyToPickUpAttachments) ? stageForm.readyToPickUpAttachments : [],
               note: stageForm.note,
             };
           } else {
@@ -3350,6 +3407,7 @@ function OrderManagement() {
               verifiedPickupCount: finalStagingPcs,
               stagingCount: finalStagingPcs,
               pickupStatus: 'Referred Back',
+              attachments: Array.isArray(stageForm.readyToPickUpAttachments) ? stageForm.readyToPickUpAttachments : [],
               note: stageForm.note,
             };
           }
@@ -3569,6 +3627,7 @@ function OrderManagement() {
               verifiedPickupCount: finalStagingPcs,
               stagingCount: finalStagingPcs,
               pickupStatus: stageForm.stageStatus || 'Complete',
+              attachments: Array.isArray(stageForm.readyToPickUpAttachments) ? stageForm.readyToPickUpAttachments : [],
               note: stageForm.note,
             };
           } else {
@@ -3582,6 +3641,7 @@ function OrderManagement() {
               verifiedPickupCount: finalStagingPcs,
               stagingCount: finalStagingPcs,
               pickupStatus: 'Referred Back',
+              attachments: Array.isArray(stageForm.readyToPickUpAttachments) ? stageForm.readyToPickUpAttachments : [],
               note: stageForm.note,
             };
           }
@@ -3727,6 +3787,7 @@ function OrderManagement() {
               verifiedPickupCount: finalStagingPcs,
               stagingCount: finalStagingPcs,
               pickupStatus: stageForm.stageStatus || 'Complete',
+              attachments: Array.isArray(stageForm.readyToPickUpAttachments) ? stageForm.readyToPickUpAttachments : [],
               note: stageForm.note,
             };
           } else {
@@ -3740,6 +3801,7 @@ function OrderManagement() {
               verifiedPickupCount: finalStagingPcs,
               stagingCount: finalStagingPcs,
               pickupStatus: 'Referred Back',
+              attachments: Array.isArray(stageForm.readyToPickUpAttachments) ? stageForm.readyToPickUpAttachments : [],
               note: stageForm.note,
             };
           }
@@ -5292,6 +5354,27 @@ function OrderManagement() {
                   </label>
                 </div>
               </div>
+
+              <StageAttachmentField
+                showPrevious={false}
+                showUpload={true}
+                attachments={stageForm.readyToPickUpAttachments || []}
+                uploadLabel="Coordinator Handover Attachments (Optional):"
+                inputId="omCoordReadyToPickUpUploadInput"
+                onAddFiles={(files) =>
+                  setStageForm((prev) => ({
+                    ...prev,
+                    readyToPickUpAttachments: [...(prev.readyToPickUpAttachments || []), ...files],
+                  }))
+                }
+                onRemoveFile={(idx) =>
+                  setStageForm((prev) => ({
+                    ...prev,
+                    readyToPickUpAttachments: (prev.readyToPickUpAttachments || []).filter((_, i) => i !== idx),
+                  }))
+                }
+                onPreview={openAttachmentPreview}
+              />
             </div>
           )}
 
@@ -5386,6 +5469,14 @@ function OrderManagement() {
                   </div>
                 )}
               </div>
+
+              <StageAttachmentField
+                showPrevious={true}
+                previousLabel="Attachments from Coordinator (From Printing to Staging Room):"
+                previousAttachments={orderApprovalData.sampleReadyToPickUpData?.attachments || []}
+                showUpload={false}
+                onPreview={openAttachmentPreview}
+              />
             </div>
           )}
 
@@ -5950,6 +6041,14 @@ function OrderManagement() {
                   )}
                 </div>
               </div>
+
+              <StageAttachmentField
+                showPrevious={true}
+                previousLabel="Attachments from Coordinator (From Packaging to Staging Room):"
+                previousAttachments={orderApprovalData.partialReadyToPickUpData?.attachments || []}
+                showUpload={false}
+                onPreview={openAttachmentPreview}
+              />
             </div>
           )}
 
@@ -6339,6 +6438,14 @@ function OrderManagement() {
                   )}
                 </div>
               </div>
+
+              <StageAttachmentField
+                showPrevious={true}
+                previousLabel="Attachments from Coordinator (From Packaging to Staging Room):"
+                previousAttachments={orderApprovalData.completeReadyToPickUpData?.attachments || []}
+                showUpload={false}
+                onPreview={openAttachmentPreview}
+              />
             </div>
           )}
 
@@ -6658,6 +6765,33 @@ function OrderManagement() {
                   />
                 </div>
               </div>
+
+              <StageAttachmentField
+                showPrevious={true}
+                previousLabel="Attachments from Logo Cutting:"
+                previousAttachments={getStageAttachmentList(
+                  orderApprovalData.productionTaskData,
+                  getBatchKey(orderApprovalData),
+                  'logoCutting'
+                )}
+                showUpload={true}
+                attachments={stageForm.coordLogoCuttingAttachments || []}
+                uploadLabel="Coordinator Handover Attachments (Optional):"
+                inputId="omCoordLogoCuttingUploadInput"
+                onAddFiles={(files) =>
+                  setStageForm((prev) => ({
+                    ...prev,
+                    coordLogoCuttingAttachments: [...(prev.coordLogoCuttingAttachments || []), ...files],
+                  }))
+                }
+                onRemoveFile={(idx) =>
+                  setStageForm((prev) => ({
+                    ...prev,
+                    coordLogoCuttingAttachments: (prev.coordLogoCuttingAttachments || []).filter((_, i) => i !== idx),
+                  }))
+                }
+                onPreview={openAttachmentPreview}
+              />
             </div>
           )}
 
