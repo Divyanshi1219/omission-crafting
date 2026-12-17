@@ -125,9 +125,38 @@ const invoiceSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["Draft", "Sent", "Paid", "Overdue"],
+      enum: ["Draft", "Sent", "Partially Paid", "Paid", "Overdue"],
       default: "Sent",
     },
+    orderId: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    leadId: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    paidAmount: {
+      type: Number,
+      default: 0,
+    },
+    balanceDue: {
+      type: Number,
+      default: 0,
+    },
+    paymentHistory: [
+      {
+        amount: { type: Number, required: true },
+        mode: { type: String, default: "UPI" },
+        referenceId: { type: String, default: "" },
+        date: { type: String, default: "" },
+        note: { type: String, default: "" },
+        recordedBy: { type: String, default: "Accounts" },
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
     createdBy: {
       type: String,
       default: "Divyanshi (Sales Executive)",

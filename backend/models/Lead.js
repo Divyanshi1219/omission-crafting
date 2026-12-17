@@ -420,6 +420,34 @@ const leadSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    accountsPaymentStatus: {
+      type: String,
+      enum: ["", "Received Payment", "Not Received Payment"],
+      default: "",
+    },
+    accountsPaymentNote: {
+      type: String,
+      default: "",
+    },
+    accountsPaymentUpdatedAt: {
+      type: Date,
+      default: null,
+    },
+    accountsPaymentUpdatedBy: {
+      type: String,
+      default: "",
+    },
+    accountPayments: [
+      {
+        amount: { type: Number, required: true },
+        mode: { type: String, default: "UPI" },
+        referenceId: { type: String, default: "" },
+        date: { type: String, default: "" },
+        note: { type: String, default: "" },
+        recordedBy: { type: String, default: "Accounts" },
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   {
     collection: "leads",

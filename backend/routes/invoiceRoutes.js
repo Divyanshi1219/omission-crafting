@@ -1,6 +1,8 @@
 const express = require("express");
 const router = express.Router();
 const Invoice = require("../models/Invoice");
+const Lead = require("../models/Lead");
+const { computeOrderPaymentSummary, syncLeadFromInvoice } = require("../utils/paymentSync");
 
 // GET /api/invoices - Fetch all invoices
 router.get("/", async (req, res) => {
@@ -82,6 +84,32 @@ router.post("/", async (req, res) => {
       invoiceData.invoiceNumber = `INV-${year}-${String(maxNum + 1).padStart(3, "0")}`;
     }
 
+    const grandTotal = Math.max(0, Number(invoiceData.grandTotal) || 0);
+    if (invoiceData.leadId || invoiceData.orderId) {
+      const orConds = [];
+      if (invoiceData.leadId) orConds.push({ _id: invoiceData.leadId });
+      if (invoiceData.orderId) orConds.push({ orderId: invoiceData.orderId });
+      const linkedLead = await Lead.findOne({ $or: orConds }).lean().catch(() => null);
+      if (linkedLead) {
+        if (!invoiceData.orderId && linkedLead.orderId) invoiceData.orderId = linkedLead.orderId;
+        if (!invoiceData.leadId) invoiceData.leadId = String(linkedLead._id);
+        const { paid } = computeOrderPaymentSummary(linkedLead);
+        if (invoiceData.paidAmount === undefined) {
+          invoiceData.paidAmount = grandTotal > 0 ? Math.min(grandTotal, paid) : paid;
+        }
+      }
+    }
+    const paidAmount = Math.max(0, Number(invoiceData.paidAmount) || 0);
+    invoiceData.paidAmount = paidAmount;
+    invoiceData.balanceDue = Math.max(0, Number((grandTotal - paidAmount).toFixed(2)));
+    if (invoiceData.status !== "Draft") {
+      if (grandTotal > 0 && invoiceData.balanceDue <= 0) {
+        invoiceData.status = "Paid";
+      } else if (paidAmount > 0) {
+        invoiceData.status = "Partially Paid";
+      }
+    }
+
     const newInvoice = new Invoice(invoiceData);
     const saved = await newInvoice.save();
     res.status(201).json({ success: true, message: "Invoice created successfully", data: saved });
@@ -111,6 +139,56 @@ router.put("/:id", async (req, res) => {
     res.json({ success: true, message: "Invoice updated successfully", data: updated });
   } catch (error) {
     console.error("Error updating invoice:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// POST /api/invoices/:id/record-payment - Record payment on an invoice & sync linked Order
+router.post("/:id/record-payment", async (req, res) => {
+  try {
+    const invoice = await Invoice.findById(req.params.id);
+    if (!invoice) {
+      return res.status(404).json({ success: false, message: "Invoice not found" });
+    }
+
+    const amount = Number(req.body.amount);
+    if (!amount || isNaN(amount) || amount <= 0) {
+      return res.status(400).json({ success: false, message: "Payment amount must be greater than 0." });
+    }
+
+    const total = Math.max(0, Number(invoice.grandTotal) || 0);
+    const currentPaid = Math.max(0, Number(invoice.paidAmount) || 0);
+    const remaining = Math.max(0, total - currentPaid);
+    const applied = remaining > 0 ? Math.min(amount, remaining) : amount;
+
+    const newPaid = Number((currentPaid + applied).toFixed(2));
+    const newBalance = Math.max(0, Number((total - newPaid).toFixed(2)));
+
+    const paymentEntry = {
+      amount: Number(applied.toFixed(2)),
+      mode: req.body.mode || "UPI",
+      referenceId: req.body.referenceId || "",
+      date: req.body.date || new Date().toISOString().split("T")[0],
+      note: req.body.note || "",
+      recordedBy: req.body.recordedBy || "Accounts",
+      createdAt: new Date(),
+    };
+
+    invoice.paidAmount = newPaid;
+    invoice.balanceDue = newBalance;
+    invoice.status = total > 0 && newBalance <= 0 ? "Paid" : newPaid > 0 ? "Partially Paid" : invoice.status;
+    if (!Array.isArray(invoice.paymentHistory)) invoice.paymentHistory = [];
+    invoice.paymentHistory.push(paymentEntry);
+    const saved = await invoice.save();
+
+    const leadRoutes = require("./leadRoutes");
+    await syncLeadFromInvoice(saved, paymentEntry, leadRoutes.clearLeadsCache).catch((err) =>
+      console.warn("Lead sync from invoice warning:", err.message)
+    );
+
+    res.json({ success: true, message: "Invoice payment recorded and synced", data: saved });
+  } catch (error) {
+    console.error("Error recording invoice payment:", error);
     res.status(500).json({ success: false, message: error.message });
   }
 });

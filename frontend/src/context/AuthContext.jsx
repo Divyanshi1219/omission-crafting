@@ -229,10 +229,15 @@ const resolveCoreProfileKey = (emp) => {
               return;
             }
 
+            const isAccountDept =
+              dept.toLowerCase().includes("account") ||
+              dept.toLowerCase().includes("finance") ||
+              (emp.jobTitle || "").toLowerCase().includes("account");
+
             merged[id] = {
               id,
               name,
-              role: emp.jobTitle || (dept.toLowerCase().includes("sales") ? "Sales Executive" : dept),
+              role: emp.jobTitle || (isAccountDept ? "Accounts" : dept.toLowerCase().includes("sales") ? "Sales Executive" : dept),
               jobTitle: emp.jobTitle || "",
               department: dept,
               subtitle: `${dept} • Omission Crafting`,
@@ -240,12 +245,16 @@ const resolveCoreProfileKey = (emp) => {
               initials,
               avatarBg: getEmployeeAvatarBg(name),
               avatarColor: "#ffffff",
-              badge: dept,
-              badgeColor: "#0284c7",
-              badgeBg: "#e0f2fe",
-              description: `${dept} team member`,
-              permissions: ["Lead Tracking", "Order Placement"],
-              stats: { clearance: "Level 1", location: "Sales Suite", department: dept },
+              badge: isAccountDept ? "Accounts" : dept,
+              badgeColor: isAccountDept ? "#0f766e" : "#0284c7",
+              badgeBg: isAccountDept ? "#ccfbf1" : "#e0f2fe",
+              description: isAccountDept
+                ? "Financial oversight, receivables, invoices, and vendor payables"
+                : `${dept} team member`,
+              permissions: isAccountDept
+                ? ["Pending Payments", "Invoices", "Vendor Bills", "Payment Recording"]
+                : ["Lead Tracking", "Order Placement"],
+              stats: { clearance: isAccountDept ? "Level 3 (Accounts)" : "Level 1", location: isAccountDept ? "Accounts Desk" : "Sales Suite", department: dept },
             };
           });
 

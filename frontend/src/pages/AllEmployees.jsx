@@ -283,6 +283,7 @@ function AllEmployees() {
                     <option>Sales</option>
                     <option>IT</option>
                     <option>HR</option>
+                    <option>Accounts</option>
                     <option>Finance</option>
                   </select>
                 </div>

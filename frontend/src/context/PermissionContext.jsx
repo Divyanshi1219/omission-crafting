@@ -185,6 +185,7 @@ export const INITIAL_DEFAULT_ROLES = [
       orders: true,
       createLead: true,
       invoices: true,
+      vendors: true,
       tasks: true,
       stockRoom: true,
       approvals: true,
@@ -199,8 +200,44 @@ export const INITIAL_DEFAULT_ROLES = [
       canRequestDTF: true,
       canManageStock: true,
       canAssignBackup: true,
+      canManagePayments: true,
+      canManageVendors: true,
     },
     assignedEmployees: ["Adam", "admin"],
+  },
+  {
+    _id: "accountant",
+    slug: "accountant",
+    name: "Accounts",
+    description: "Financial oversight: pending order receivables, customer payment verification, invoices, and vendor payables.",
+    color: "#0f766e",
+    icon: "IndianRupee",
+    isSystem: true,
+    dashboardView: "accounts",
+    menuPermissions: {
+      dashboard: true,
+      orders: true,
+      createLead: false,
+      invoices: true,
+      vendors: true,
+      tasks: false,
+      stockRoom: false,
+      approvals: false,
+      employees: false,
+      console: false,
+    },
+    actionPermissions: {
+      canCreateLead: false,
+      canEditOrder: false,
+      canApproveOrder: false,
+      canCreateInvoice: true,
+      canRequestDTF: false,
+      canManageStock: false,
+      canAssignBackup: false,
+      canManagePayments: true,
+      canManageVendors: true,
+    },
+    assignedEmployees: [],
   },
 ];
 
@@ -315,6 +352,16 @@ export function PermissionProvider({ children }) {
               uId !== "production")
           );
         }
+        if (role.slug === "accountant") {
+          return (
+            uId === "accountant" ||
+            uId === "accounts" ||
+            uRole.includes("account") ||
+            uDept.includes("account") ||
+            uRole.includes("finance") ||
+            uDept.includes("finance")
+          );
+        }
 
         // Custom role match by name or role_slug
         if (role.slug === uId.replace(/^role_/, "") || role.name.toLowerCase() === uRole || role.name.toLowerCase() === uName) {
@@ -331,6 +378,25 @@ export function PermissionProvider({ children }) {
   const userRoles = useMemo(() => {
     return getUserRoles(currentUser);
   }, [currentUser, getUserRoles]);
+
+  // Is current user operating under the Accounts profile (non-CEO)?
+  const isAccountsUser = useMemo(() => {
+    if (!currentUser || isSuperAdmin) return false;
+    const uRole = (currentUser.role || "").toLowerCase().trim();
+    const uDept = (currentUser.department || "").toLowerCase().trim();
+    const uJob = (currentUser.jobTitle || "").toLowerCase().trim();
+    const hasAccountsRole = userRoles.some(
+      (r) => r.slug === "accountant" || r.dashboardView === "accounts"
+    );
+    return (
+      hasAccountsRole ||
+      uRole.includes("account") ||
+      uDept.includes("account") ||
+      uJob.includes("account") ||
+      uRole.includes("finance") ||
+      uDept.includes("finance")
+    );
+  }, [currentUser, isSuperAdmin, userRoles]);
 
   // Check if current user has access to a side menu item (Union across multiple roles)
   const canAccessMenu = useCallback(
@@ -499,6 +565,7 @@ export function PermissionProvider({ children }) {
     userRoles,
     isLoading,
     isSuperAdmin,
+    isAccountsUser,
     canAccessMenu,
     canPerformAction,
     getUserRoles,

@@ -2,6 +2,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 const router = express.Router();
 const Lead = require("../models/Lead");
+const { applyPaymentToLeadDoc, syncInvoicesFromLead } = require("../utils/paymentSync");
 
 // Lightweight in-memory cache for fast dashboard & list queries (invalidated on any write)
 const leadsCache = new Map();
@@ -2533,4 +2534,106 @@ router.patch("/:id/coordinator-handover", async (req, res) => {
   }
 });
 
+// POST /api/leads/:id/record-payment - Accounts records customer payment received & syncs linked Invoices
+router.post("/:id/record-payment", async (req, res) => {
+  try {
+    const lead = await Lead.findById(req.params.id);
+    if (!lead) {
+      return res.status(404).json({ success: false, message: "Order not found" });
+    }
+
+    const amount = Number(req.body.amount);
+    if (!amount || isNaN(amount) || amount <= 0) {
+      return res.status(400).json({ success: false, message: "Payment amount must be greater than 0." });
+    }
+
+    const paymentEntry = {
+      amount,
+      mode: req.body.mode || "UPI",
+      referenceId: req.body.referenceId || "",
+      date: req.body.date || new Date().toISOString().split("T")[0],
+      note: req.body.note || "",
+      recordedBy: req.body.recordedBy || "Accounts",
+    };
+
+    const summary = applyPaymentToLeadDoc(lead, paymentEntry);
+    await lead.save();
+    clearLeadsCache();
+
+    await syncInvoicesFromLead(lead, {
+      ...paymentEntry,
+      amount: summary.applied,
+      createdAt: new Date(),
+    }).catch((err) => console.warn("Invoice sync warning:", err.message));
+
+    res.json({
+      success: true,
+      message: `Recorded ₹${summary.applied.toLocaleString("en-IN")} payment.`,
+      data: lead,
+      paymentSummary: summary,
+    });
+  } catch (error) {
+    console.error("Error recording lead payment:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// POST /api/leads/:id/payment-status - Accounts marks order payment as Received Payment or Not Received Payment
+router.post("/:id/payment-status", async (req, res) => {
+  try {
+    const lead = await Lead.findById(req.params.id);
+    if (!lead) {
+      return res.status(404).json({ success: false, message: "Order not found" });
+    }
+
+    const allowedStatuses = ["Received Payment", "Not Received Payment"];
+    const nextStatus = String(req.body.status || "").trim();
+    if (!allowedStatuses.includes(nextStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: "Status must be 'Received Payment' or 'Not Received Payment'.",
+      });
+    }
+
+    const updatedBy = String(req.body.updatedBy || "Accounts").trim() || "Accounts";
+    const note = String(req.body.note || "").trim();
+
+    lead.accountsPaymentStatus = nextStatus;
+    lead.accountsPaymentNote = note;
+    lead.accountsPaymentUpdatedAt = new Date();
+    lead.accountsPaymentUpdatedBy = updatedBy;
+
+    if (!Array.isArray(lead.activityLogs)) lead.activityLogs = [];
+    lead.activityLogs.push({
+      action:
+        nextStatus === "Not Received Payment"
+          ? "Accounts Marked Payment Not Received"
+          : "Accounts Marked Payment Received",
+      stage: `${lead.orderStage || "sample"} → ${lead.subStage || "order"}`,
+      performedBy: updatedBy,
+      role: "Accounts",
+      loginId: "accounts",
+      details: `Marked order payment status as "${nextStatus}"${note ? ` (${note})` : ""}.`,
+      changes: [
+        `Accounts Payment Status: ${nextStatus}`,
+        ...(note ? [`Note: "${note}"`] : []),
+      ],
+      timestamp: new Date(),
+    });
+
+    await lead.save();
+    clearLeadsCache();
+
+    res.json({
+      success: true,
+      message: `Order marked as ${nextStatus}.`,
+      data: lead,
+    });
+  } catch (error) {
+    console.error("Error updating lead payment status:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.clearLeadsCache = clearLeadsCache;
 module.exports = router;

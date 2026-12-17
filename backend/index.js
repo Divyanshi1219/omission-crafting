@@ -14,6 +14,7 @@ const fabricRoutes = require("./routes/fabricRoutes");
 const stockRoomRoutes = require("./routes/stockRoomRoutes");
 const roleRoutes = require("./routes/roleRoutes");
 const leaveRoutes = require("./routes/leaveRoutes");
+const vendorBillRoutes = require("./routes/vendorBillRoutes");
 
 const app = express();
 app.set("etag", false);
@@ -42,6 +43,7 @@ app.use("/api/fabrics", fabricRoutes);
 app.use("/api/stock-room", stockRoomRoutes);
 app.use("/api/roles", roleRoutes);
 app.use("/api/leaves", leaveRoutes);
+app.use("/api/vendor-bills", vendorBillRoutes);
 
 app.get("/api/health", (req, res) => {
   res.json({

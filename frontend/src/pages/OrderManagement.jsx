@@ -2463,7 +2463,8 @@ function OrderManagement() {
       alert('Phone number must be of 10 digits.');
       return;
     }
-    const action = e.nativeEvent?.submitter?.name;
+    const isLeadMode = (query || '').toLowerCase().trim() === 'lead';
+    const action = e.nativeEvent?.submitter?.name || (isLeadMode ? 'save' : undefined);
     if (action === 'save') {
       try {
         isFormSavingRef.current = true;
@@ -2521,7 +2522,7 @@ function OrderManagement() {
         isFormSavingRef.current = false;
         setIsFormSaving(false);
       }
-    } else if (action === 'submit') {
+    } else if (action === 'submit' && !isLeadMode) {
       if (
         !(formData.companyName || '').trim() ||
         !(formData.clientName || '').trim() ||
@@ -8384,7 +8385,17 @@ function OrderManagement() {
 
                     <div className="form-group">
                       <label>Query</label>
-                      <select value={query} onChange={(e) => setQuery(e.target.value)} disabled={isReadOnly}>
+                      <select
+                        value={query}
+                        onChange={(e) => {
+                          const nextQuery = e.target.value;
+                          setQuery(nextQuery);
+                          if (nextQuery.toLowerCase().trim() === 'lead') {
+                            setIsSubmitted(false);
+                          }
+                        }}
+                        disabled={isReadOnly}
+                      >
                         <option value="">Select query type...</option>
                         <option value="lead">Lead</option>
                         <option value="order">Order</option>
@@ -8585,15 +8596,17 @@ function OrderManagement() {
                       >
                         {isFormSaving ? 'Saving...' : 'Save'}
                       </button>
-                      <button
-                        type="submit"
-                        name="submit"
-                        className="btn-primary"
-                        disabled={!canSubmit || isFormSaving}
-                        style={{ padding: '10px 24px', opacity: (canSubmit && !isFormSaving) ? 1 : 0.5, cursor: (canSubmit && !isFormSaving) ? 'pointer' : 'not-allowed' }}
-                      >
-                        {isFormSaving ? 'Submitting...' : 'Submit'}
-                      </button>
+                      {(query || '').toLowerCase().trim() !== 'lead' && (
+                        <button
+                          type="submit"
+                          name="submit"
+                          className="btn-primary"
+                          disabled={!canSubmit || isFormSaving}
+                          style={{ padding: '10px 24px', opacity: (canSubmit && !isFormSaving) ? 1 : 0.5, cursor: (canSubmit && !isFormSaving) ? 'pointer' : 'not-allowed' }}
+                        >
+                          {isFormSaving ? 'Submitting...' : 'Submit'}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

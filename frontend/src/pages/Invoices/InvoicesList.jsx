@@ -12,9 +12,11 @@ import {
   ArrowLeft,
   Receipt,
   Eye,
-  AlertCircle
+  AlertCircle,
+  IndianRupee
 } from "lucide-react";
 import api from "../../api";
+import { usePermissions } from "../../context/PermissionContext";
 import "./InvoicesList.css";
 
 const STORAGE_KEY = "omission_local_invoices";
@@ -22,7 +24,9 @@ const STORAGE_KEY = "omission_local_invoices";
 function InvoicesList() {
   const navigate = useNavigate();
   const { currentUser } = useAuth();
+  const { isSuperAdmin, isAccountsUser, canPerformAction } = usePermissions();
   const isSales = currentUser?.role === "Sales Executive" || currentUser?.id?.startsWith("sales");
+  const canRecordInvPayment = isSuperAdmin || isAccountsUser || canPerformAction("canManagePayments");
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
@@ -74,12 +78,41 @@ function InvoicesList() {
     setDeleteConfirmId(null);
   };
 
+  const handleRecordInvoicePayment = async (inv, e) => {
+    if (e) e.stopPropagation();
+    const id = inv._id || inv.id;
+    const total = Number(inv.grandTotal) || 0;
+    const paid = Number(inv.paidAmount) || 0;
+    const due = inv.balanceDue !== undefined && inv.balanceDue !== null ? Number(inv.balanceDue) : Math.max(0, total - paid);
+    const defaultAmt = due > 0 ? due : total;
+    const input = window.prompt(`Record payment received for ${inv.invoiceNumber} (Due: ₹${defaultAmt}):`, String(defaultAmt));
+    if (!input) return;
+    const amt = Number(input);
+    if (!amt || isNaN(amt) || amt <= 0) {
+      alert("Please enter a valid payment amount greater than 0.");
+      return;
+    }
+    try {
+      const res = await api.post(`/api/invoices/${id}/record-payment`, {
+        amount: amt,
+        mode: "UPI",
+        recordedBy: currentUser?.name || "Accounts",
+      });
+      if (res.data?.success && res.data?.data) {
+        setInvoices((prev) => prev.map((item) => ((item._id || item.id) === id ? res.data.data : item)));
+      }
+    } catch (err) {
+      alert("Failed to record invoice payment: " + (err.response?.data?.message || err.message));
+    }
+  };
+
   // Filtered invoices
   const filteredInvoices = invoices.filter((inv) => {
     const q = searchTerm.toLowerCase();
     const matchesSearch =
       (inv.invoiceNumber || "").toLowerCase().includes(q) ||
       (inv.customerName || "").toLowerCase().includes(q) ||
+      (inv.orderId || "").toLowerCase().includes(q) ||
       (inv.invoiceDate || "").toLowerCase().includes(q);
     const matchesStatus =
       statusFilter === "all" || inv.status === statusFilter;
@@ -122,7 +155,7 @@ function InvoicesList() {
           </div>
 
           <div className="invoices-filter-pills">
-            {["all", "Sent", "Paid", "Draft"].map((st) => (
+            {["all", "Sent", "Partially Paid", "Paid", "Draft"].map((st) => (
               <button
                 key={st}
                 className={`inv-filter-pill ${statusFilter === st ? "active" : ""}`}
@@ -191,6 +224,11 @@ function InvoicesList() {
                     >
                       <td>
                         <span className="inv-num-pill">{inv.invoiceNumber}</span>
+                        {inv.orderId && (
+                          <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
+                            Order: {inv.orderId}
+                          </div>
+                        )}
                       </td>
                       <td>{inv.invoiceDate || "-"}</td>
                       <td>{inv.dueDate || "-"}</td>
@@ -216,14 +254,28 @@ function InvoicesList() {
                             maximumFractionDigits: 2,
                           })}
                         </span>
+                        {inv.status === "Partially Paid" && (
+                          <div style={{ fontSize: 11, color: "#b45309", marginTop: 2 }}>
+                            Due: {currSymbol}{Number(inv.balanceDue || 0).toLocaleString("en-IN")}
+                          </div>
+                        )}
                       </td>
                       <td>
-                        <span className={`inv-status-tag ${inv.status?.toLowerCase() || "sent"}`}>
+                        <span className={`inv-status-tag ${(inv.status || "sent").toLowerCase().replace(/\s+/g, "-")}`}>
                           {inv.status || "Sent"}
                         </span>
                       </td>
                       <td style={{ textAlign: "right" }} onClick={(e) => e.stopPropagation()}>
                         <div className="inv-actions-cell">
+                          {canRecordInvPayment && inv.status !== "Paid" && (
+                            <button
+                              className="action-icon-btn"
+                              title="Record Payment Received"
+                              onClick={(e) => handleRecordInvoicePayment(inv, e)}
+                            >
+                              <IndianRupee size={15} />
+                            </button>
+                          )}
                           <button
                             className="action-icon-btn"
                             title="View / Edit Invoice"

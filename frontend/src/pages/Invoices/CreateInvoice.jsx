@@ -63,8 +63,10 @@ function CreateInvoice() {
   const [showPreview, setShowPreview] = useState(true);
   const [invoiceType, setInvoiceType] = useState("Standard"); // 'Standard' | 'Split' | 'Recurring'
 
-  // Leads for autofill
+  // Leads for autofill & order linking
   const [leadsList, setLeadsList] = useState([]);
+  const [linkedOrderId, setLinkedOrderId] = useState("");
+  const [linkedLeadId, setLinkedLeadId] = useState("");
 
   // Form Fields (Aligned with Screenshot 2 & Vyapar 3, 4, 5)
   const [themeColor, setThemeColor] = useState("#be185d");
@@ -215,6 +217,8 @@ function CreateInvoice() {
     }
     if (inv.termsAndConditions) setTermsAndConditions(inv.termsAndConditions);
     if (inv.status) setStatus(inv.status);
+    if (inv.orderId) setLinkedOrderId(inv.orderId);
+    if (inv.leadId) setLinkedLeadId(inv.leadId);
   };
 
   // Handle Logo Upload
@@ -227,10 +231,12 @@ function CreateInvoice() {
     }
   };
 
-  // Autofill from existing lead
+  // Autofill & link from existing lead/order
   const handleSelectLead = (leadId) => {
     const lead = leadsList.find((l) => (l._id || l.id) === leadId);
     if (lead) {
+      setLinkedLeadId(lead._id || lead.id || "");
+      setLinkedOrderId(lead.orderId || "");
       setCustomerName(lead.clientName || lead.companyName || "");
       setCustomerAddress(
         [lead.companyAddress, lead.state, lead.pincode].filter(Boolean).join(", ")
@@ -341,6 +347,8 @@ function CreateInvoice() {
         upiId,
       },
       status: invoiceStatus,
+      orderId: linkedOrderId || "",
+      leadId: linkedLeadId || "",
       createdBy: billedBy,
     };
 
@@ -698,11 +706,11 @@ function CreateInvoice() {
                     defaultValue=""
                   >
                     <option value="" disabled>
-                      Autofill from Leads
+                      Autofill &amp; Link Order / Lead
                     </option>
                     {leadsList.map((lead) => (
                       <option key={lead._id || lead.id} value={lead._id || lead.id}>
-                        {lead.clientName || lead.companyName || "Lead"}
+                        {lead.orderId ? `${lead.orderId} — ` : ""}{lead.companyName || lead.clientName || "Lead"}
                       </option>
                     ))}
                   </select>

@@ -294,14 +294,11 @@ export default function OrderManagementDashboard({ selectedEmployee = "all" }) {
 
   // Helper matching exact side menu DTF Stage > All items (sample -> all, partial -> all, complete -> all)
   const isStageAllItem = (item, targetStage) => {
+    const isLead = (item.query || '').toLowerCase().trim() === 'lead';
+    if (isLead) return false;
+
     const rawStage = (item.orderStage || 'sample').toLowerCase().trim();
     const itemStage = ['sample', 'partial', 'complete'].includes(rawStage) ? rawStage : 'sample';
-    const isLead = (item.query || '').toLowerCase().trim() === 'lead';
-
-    if (targetStage === 'sample') {
-      return isLead || itemStage === 'sample';
-    }
-    if (isLead) return false;
     return itemStage === targetStage;
   };
 

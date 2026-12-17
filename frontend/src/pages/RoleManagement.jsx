@@ -29,7 +29,9 @@ import {
   Eye,
   Info,
   ChevronRight,
-  ArrowRight
+  ArrowRight,
+  IndianRupee,
+  Building2
 } from "lucide-react";
 import { usePermissions } from "../context/PermissionContext";
 import { useAuth } from "../context/AuthContext";
@@ -126,6 +128,7 @@ export default function RoleManagement() {
       orders: false,
       createLead: false,
       invoices: false,
+      vendors: false,
       tasks: false,
       stockRoom: false,
       approvals: false,
@@ -140,6 +143,8 @@ export default function RoleManagement() {
       canRequestDTF: false,
       canManageStock: false,
       canAssignBackup: false,
+      canManagePayments: false,
+      canManageVendors: false,
     },
     assignedEmployees: [],
   });
@@ -1013,6 +1018,30 @@ export default function RoleManagement() {
                     </label>
                   </div>
 
+                  {/* Vendors */}
+                  <div
+                    className={`authority-card ${localMenuPerms.vendors ? "enabled" : ""}`}
+                    onClick={() => handleToggleMenu("vendors")}
+                  >
+                    <div className="authority-card-left">
+                      <div className="authority-icon-wrap">
+                        <Building2 size={17} />
+                      </div>
+                      <div className="authority-text">
+                        <h4>Vendors &amp; Payables</h4>
+                        <p>Vendor bills, GST tax invoices &amp; raw material dues</p>
+                      </div>
+                    </div>
+                    <label className="role-toggle-switch" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(localMenuPerms.vendors)}
+                        onChange={() => handleToggleMenu("vendors")}
+                      />
+                      <span className="role-toggle-slider"></span>
+                    </label>
+                  </div>
+
                   {/* Stock Room & Inventory */}
                   <div
                     className={`authority-card ${localMenuPerms.stockRoom ? "enabled" : ""}`}
@@ -1304,6 +1333,54 @@ export default function RoleManagement() {
                         type="checkbox"
                         checked={Boolean(localActionPerms.canAssignBackup)}
                         onChange={() => handleToggleAction("canAssignBackup")}
+                      />
+                      <span className="role-toggle-slider"></span>
+                    </label>
+                  </div>
+
+                  {/* Manage Payments */}
+                  <div
+                    className={`authority-card ${localActionPerms.canManagePayments ? "enabled" : ""}`}
+                    onClick={() => handleToggleAction("canManagePayments")}
+                  >
+                    <div className="authority-card-left">
+                      <div className="authority-icon-wrap">
+                        <IndianRupee size={17} />
+                      </div>
+                      <div className="authority-text">
+                        <h4>Record Customer Payments</h4>
+                        <p>Can mark order &amp; invoice payments as received</p>
+                      </div>
+                    </div>
+                    <label className="role-toggle-switch" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(localActionPerms.canManagePayments)}
+                        onChange={() => handleToggleAction("canManagePayments")}
+                      />
+                      <span className="role-toggle-slider"></span>
+                    </label>
+                  </div>
+
+                  {/* Manage Vendors */}
+                  <div
+                    className={`authority-card ${localActionPerms.canManageVendors ? "enabled" : ""}`}
+                    onClick={() => handleToggleAction("canManageVendors")}
+                  >
+                    <div className="authority-card-left">
+                      <div className="authority-icon-wrap">
+                        <Building2 size={17} />
+                      </div>
+                      <div className="authority-text">
+                        <h4>Manage Vendor Bills &amp; Payments</h4>
+                        <p>Can add vendor raw material bills, GST files &amp; payments</p>
+                      </div>
+                    </div>
+                    <label className="role-toggle-switch" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(localActionPerms.canManageVendors)}
+                        onChange={() => handleToggleAction("canManageVendors")}
                       />
                       <span className="role-toggle-slider"></span>
                     </label>

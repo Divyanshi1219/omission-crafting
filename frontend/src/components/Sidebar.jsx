@@ -14,7 +14,8 @@ import {
   Boxes,
   ShieldCheck,
   Package,
-  CalendarDays
+  CalendarDays,
+  Building2
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { usePermissions } from "../context/PermissionContext";
@@ -49,12 +50,13 @@ function Sidebar() {
   const isProductionUser =
     currentUser?.id === "production" ||
     Boolean(currentUser?.role && currentUser.role.toLowerCase().includes("production") && !currentUser.role.toLowerCase().includes("lead manager"));
-  const { canAccessMenu, isSuperAdmin } = usePermissions();
+  const { canAccessMenu, isSuperAdmin, isAccountsUser } = usePermissions();
   const showDashboard = canAccessMenu('dashboard');
   const showEmployees = isSuperAdmin || canAccessMenu('employees');
   const showApprovals = isSuperAdmin || isLeadManager || canAccessMenu('approvals');
   const showOrders = canAccessMenu('orders');
-  const showInvoices = isSuperAdmin || isInvoiceUser || canAccessMenu('invoices');
+  const showInvoices = isSuperAdmin || isInvoiceUser || isAccountsUser || canAccessMenu('invoices');
+  const showVendors = isSuperAdmin || isAccountsUser || canAccessMenu('vendors');
   const showTasks = isSuperAdmin || isTaskUser || canAccessMenu('tasks');
   const showStockRoom = isSuperAdmin || isOnlyStockRoomUser || canAccessMenu('stockRoom');
   const showConsole = isSuperAdmin || canAccessMenu('console');
@@ -272,6 +274,81 @@ function Sidebar() {
     { name: 'Delivered', path: '/order/embroidery/sample/delivered' },
     { name: 'Customer Support', path: '/order/embroidery/sample/customer-support' },
   ];
+
+  if (isAccountsUser) {
+    return (
+      <aside className="sidebar">
+        <nav className="sidebar-menu">
+          <NavLink
+            to="/"
+            className={({ isActive }) => `sidebar-item ${isActive ? "active" : ""}`}
+          >
+            <LayoutDashboard size={20} />
+            <span>Dashboard</span>
+          </NavLink>
+
+          <NavLink
+            to="/accounts/orders"
+            className={({ isActive }) =>
+              `sidebar-item ${isActive || location.pathname.startsWith("/accounts/orders") ? "active" : ""}`
+            }
+          >
+            <ShoppingCart size={20} />
+            <span>Orders</span>
+          </NavLink>
+
+          <div className="sidebar-accordion">
+            <div
+              className={`sidebar-item ${isInvoiceRoute ? "active" : ""}`}
+              onClick={() => setIsInvoiceMenuOpen(!isInvoiceMenuOpen)}
+              style={{ cursor: "pointer" }}
+            >
+              <ReceiptText size={20} />
+              <span>Invoice</span>
+              <div className="menu-toggle" style={{ marginLeft: "auto", display: "flex" }}>
+                {isInvoiceMenuOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+              </div>
+            </div>
+
+            {isInvoiceMenuOpen && (
+              <div className="sidebar-submenu">
+                <NavLink
+                  to="/invoices"
+                  end
+                  className={({ isActive }) =>
+                    `sidebar-submenu-item ${isActive ? "active" : ""}`
+                  }
+                >
+                  <span className="submenu-dot"></span>
+                  All Invoices
+                </NavLink>
+
+                <NavLink
+                  to="/invoices/create"
+                  className={({ isActive }) =>
+                    `sidebar-submenu-item ${isActive ? "active" : ""}`
+                  }
+                >
+                  <span className="submenu-dot"></span>
+                  Create Invoice
+                </NavLink>
+              </div>
+            )}
+          </div>
+
+          <NavLink
+            to="/accounts/vendors"
+            className={({ isActive }) =>
+              `sidebar-item ${isActive || location.pathname.startsWith("/accounts/vendors") ? "active" : ""}`
+            }
+          >
+            <Building2 size={20} />
+            <span>Vendors</span>
+          </NavLink>
+        </nav>
+      </aside>
+    );
+  }
 
   return (
     <aside className="sidebar">
@@ -796,6 +873,19 @@ function Sidebar() {
           >
             <Boxes size={20} />
             <span>Stock Room</span>
+          </NavLink>
+        )}
+
+        {/* Vendors Section (CEO / permitted roles) */}
+        {showVendors && (
+          <NavLink
+            to="/accounts/vendors"
+            className={({ isActive }) =>
+              `sidebar-item ${isActive ? "active" : ""}`
+            }
+          >
+            <Building2 size={20} />
+            <span>Vendors</span>
           </NavLink>
         )}
 

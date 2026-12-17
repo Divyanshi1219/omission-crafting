@@ -52,7 +52,16 @@ function Navbar({ darkMode, setDarkMode }) {
     const list = [...Object.values(profiles)];
 
     (roles || []).forEach((role) => {
-      if (!role.isSystem) {
+      const hasAccountsEmployee =
+        role.slug === "accountant" &&
+        list.some(
+          (p) =>
+            (p.department || "").toLowerCase().includes("account") ||
+            (p.department || "").toLowerCase().includes("finance") ||
+            (p.role || "").toLowerCase().includes("account") ||
+            (p.jobTitle || "").toLowerCase().includes("account")
+        );
+      if ((!role.isSystem || (role.slug === "accountant" && !hasAccountsEmployee))) {
         const customId = "role_" + role.slug;
         const alreadyExists = list.some((p) => p.id === customId || p.id === role.slug);
         if (!alreadyExists) {
@@ -60,7 +69,7 @@ function Navbar({ darkMode, setDarkMode }) {
             id: customId,
             name: role.name,
             role: role.name,
-            department: "Role Persona",
+            department: role.slug === "accountant" ? "Accounts" : "Role Persona",
             initials: role.name
               .split(" ")
               .filter(Boolean)

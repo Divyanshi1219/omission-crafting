@@ -179,6 +179,7 @@ const DEFAULT_ROLES = [
       orders: true,
       createLead: true,
       invoices: true,
+      vendors: true,
       tasks: true,
       stockRoom: true,
       approvals: true,
@@ -193,17 +194,60 @@ const DEFAULT_ROLES = [
       canRequestDTF: true,
       canManageStock: true,
       canAssignBackup: true,
+      canManagePayments: true,
+      canManageVendors: true,
     },
     assignedEmployees: ["Adam", "admin"],
   },
+  {
+    slug: "accountant",
+    name: "Accounts",
+    description: "Financial oversight: pending order receivables, customer payment verification, invoices, and vendor payables.",
+    color: "#0f766e",
+    icon: "IndianRupee",
+    isSystem: true,
+    dashboardView: "accounts",
+    menuPermissions: {
+      dashboard: true,
+      orders: true,
+      createLead: false,
+      invoices: true,
+      vendors: true,
+      tasks: false,
+      stockRoom: false,
+      approvals: false,
+      employees: false,
+      console: false,
+    },
+    actionPermissions: {
+      canCreateLead: false,
+      canEditOrder: false,
+      canApproveOrder: false,
+      canCreateInvoice: true,
+      canRequestDTF: false,
+      canManageStock: false,
+      canAssignBackup: false,
+      canManagePayments: true,
+      canManageVendors: true,
+    },
+    assignedEmployees: [],
+  },
 ];
 
-// Seed default roles if none exist
+// Seed default roles if none exist, and ensure newly added system roles (e.g. accountant) exist
 const seedRolesIfEmpty = async () => {
   const count = await Role.countDocuments();
   if (count === 0) {
     console.log("Seeding initial default roles...");
     await Role.insertMany(DEFAULT_ROLES);
+    return;
+  }
+  const hasAccountant = await Role.findOne({ slug: "accountant" }).lean();
+  if (!hasAccountant) {
+    const accountantDef = DEFAULT_ROLES.find((r) => r.slug === "accountant");
+    if (accountantDef) {
+      await Role.create(accountantDef).catch(() => {});
+    }
   }
 };
 

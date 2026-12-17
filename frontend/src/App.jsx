@@ -20,6 +20,8 @@ import SalesOrdersBreakdown from "./pages/SalesOrdersBreakdown";
 import PendingPaymentsPage from "./pages/PendingPaymentsPage";
 import PendingStageOrdersPage from "./pages/PendingStageOrdersPage";
 import LeaveManagementPage from "./pages/LeaveManagementPage";
+import AccountsOrdersPage from "./pages/Accounts/AccountsOrdersPage";
+import AccountsVendorsPage from "./pages/Accounts/AccountsVendorsPage";
 import Login from "./pages/Login";
 import DemoIdeasPage from "./pages/DemoIdeasPage"; // TEMP demo page ideas (delete after client approves)
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -67,8 +69,10 @@ function AppContent({ darkMode, setDarkMode }) {
     currentUser?.id !== "admin" &&
     currentUser?.role !== "CEO";
 
-  const { canAccessMenu, isSuperAdmin } = usePermissions();
-  const canAccessInvoices = isSalesOrAdmin || canAccessMenu('invoices');
+  const { canAccessMenu, isSuperAdmin, isAccountsUser } = usePermissions();
+  const canAccessInvoices = isSalesOrAdmin || isAccountsUser || canAccessMenu('invoices');
+  const canAccessAccountsOrders = isAccountsUser || isSuperAdmin || canAccessMenu('orders');
+  const canAccessVendors = isAccountsUser || isSuperAdmin || canAccessMenu('vendors');
   const canAccessStock = isOnlyStockRoomUser || isAdmin || canAccessMenu('stockRoom');
   const canAccessApprovals = isLeadManager || isAdmin || canAccessMenu('approvals');
   const canAccessEmployees = isAdmin || canAccessMenu('employees');
@@ -208,6 +212,16 @@ function AppContent({ darkMode, setDarkMode }) {
             <Route
               path="/invoices/create"
               element={canAccessInvoices ? <CreateInvoice /> : <Navigate to="/" replace />}
+            />
+
+            <Route
+              path="/accounts/orders"
+              element={canAccessAccountsOrders ? <AccountsOrdersPage /> : <Navigate to="/" replace />}
+            />
+
+            <Route
+              path="/accounts/vendors"
+              element={canAccessVendors ? <AccountsVendorsPage /> : <Navigate to="/" replace />}
             />
 
             {/* TEMP demo page ideas (mock UI concepts — not connected to app data) */}

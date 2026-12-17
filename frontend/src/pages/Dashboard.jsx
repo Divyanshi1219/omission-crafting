@@ -52,7 +52,9 @@ import InventoryManagement from "./InventoryManagement";
 import StockRoom from "./StockRoom/StockRoom";
 import DeliveryDashboard from "./DeliveryDashboard";
 import ComplianceDashboard from "./ComplianceDashboard";
+import AccountsDashboard from "./Accounts/AccountsDashboard";
 import { useAuth, getUserInitials } from "../context/AuthContext";
+import { usePermissions } from "../context/PermissionContext";
 import { isCEOUser, computePendingStageStats } from "../utils/pendingStageStats";
 
 const defaultEmployees = [
@@ -73,6 +75,7 @@ const getWorkloadColor = (workload) => {
 
 function Dashboard() {
   const { currentUser } = useAuth();
+  const { isAccountsUser } = usePermissions();
   const navigate = useNavigate();
 
   const [employeesList, setEmployeesList] = useState(defaultEmployees);
@@ -1812,6 +1815,10 @@ function Dashboard() {
       </div>
     );
   };
+
+  if (isAccountsUser) {
+    return <AccountsDashboard />;
+  }
 
   return (
     <div className="dashboard-page">

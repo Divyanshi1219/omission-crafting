@@ -33,13 +33,14 @@ const roleSchema = new mongoose.Schema(
     },
     dashboardView: {
       type: String,
-      default: "default", // "orders" | "stock_inventory" | "production" | "coordinator" | "executive" | "default"
+      default: "default", // "orders" | "stock_inventory" | "production" | "coordinator" | "executive" | "accounts" | "default"
     },
     menuPermissions: {
       dashboard: { type: Boolean, default: true },
       orders: { type: Boolean, default: false },
       createLead: { type: Boolean, default: false },
       invoices: { type: Boolean, default: false },
+      vendors: { type: Boolean, default: false },
       tasks: { type: Boolean, default: false },
       stockRoom: { type: Boolean, default: false },
       approvals: { type: Boolean, default: false },
@@ -54,6 +55,8 @@ const roleSchema = new mongoose.Schema(
       canRequestDTF: { type: Boolean, default: false },
       canManageStock: { type: Boolean, default: false },
       canAssignBackup: { type: Boolean, default: false },
+      canManagePayments: { type: Boolean, default: false },
+      canManageVendors: { type: Boolean, default: false },
     },
     assignedEmployees: [
       {

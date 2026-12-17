@@ -403,11 +403,13 @@
 }
 
 .inv-status-tag.sent { background: #eff6ff; color: #2563eb; }
+.inv-status-tag.partially-paid { background: #fef3c7; color: #b45309; }
 .inv-status-tag.paid { background: #ecfdf5; color: #059669; }
 .inv-status-tag.draft { background: #f1f5f9; color: #64748b; }
 .inv-status-tag.overdue { background: #fef2f2; color: #dc2626; }
 
 .app.dark .inv-status-tag.sent { background: rgba(37, 99, 235, 0.2); color: #60a5fa; }
+.app.dark .inv-status-tag.partially-paid { background: rgba(217, 119, 6, 0.2); color: #fbbf24; }
 .app.dark .inv-status-tag.paid { background: rgba(5, 150, 105, 0.2); color: #34d399; }
 .app.dark .inv-status-tag.draft { background: rgba(100, 116, 139, 0.2); color: #94a3b8; }
 .app.dark .inv-status-tag.overdue { background: rgba(220, 38, 38, 0.2); color: #f87171; }
