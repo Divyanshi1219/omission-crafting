@@ -3318,14 +3318,8 @@ function Dashboard() {
                                 rx="5"
                                 fill={item.isPeak ? "url(#peakGlowGrad)" : "url(#stdBarGrad)"}
                                 className="velocity-bar-rect"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenWeeklyActivityOrders(item, "standard");
-                                }}
                                 style={{ cursor: "pointer" }}
-                              >
-                                <title>{`${item.day} (${item.dateLabel}): ${item.standard} Standard ${item.standard === 1 ? "order" : "orders"} — click to view`}</title>
-                              </rect>
+                              />
                             )}
                             {urgentH > 0 && (
                               <rect
@@ -3336,14 +3330,8 @@ function Dashboard() {
                                 rx="5"
                                 fill="url(#urgentBarGrad)"
                                 className="velocity-bar-rect"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenWeeklyActivityOrders(item, "urgent");
-                                }}
                                 style={{ cursor: "pointer" }}
-                              >
-                                <title>{`${item.day} (${item.dateLabel}): ${item.urgent} Urgent ${item.urgent === 1 ? "order" : "orders"} — click to view`}</title>
-                              </rect>
+                              />
                             )}
 
                             {item.isPeak && item.total > 0 && (
