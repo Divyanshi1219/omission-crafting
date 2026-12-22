@@ -3,14 +3,10 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api";
 import {
   ArrowLeft,
-  Layers,
   Package,
   Search,
-  Download,
-  Filter,
   ArrowUpRight,
   Clock,
-  Calendar,
   X
 } from "lucide-react";
 import "./SalesOrdersBreakdown.css";
@@ -28,6 +24,8 @@ export default function SalesOrdersBreakdown() {
   const paramYear = searchParams.get("year");
   const paramAgeingTier = searchParams.get("ageingTier"); // "under5" | "fiveTo7" | "over7"
   const paramAgeingStatus = searchParams.get("ageingStatus"); // "completed" | "pending" | "all"
+  const paramUrgency = searchParams.get("urgency"); // "all" | "standard" | "urgent"
+  const paramEmployee = searchParams.get("employee");
 
   // Leads state
   const [leads, setLeads] = useState(() => {
@@ -46,6 +44,8 @@ export default function SalesOrdersBreakdown() {
   const [activeFilterLabel, setActiveFilterLabel] = useState(() => paramLabel || null);
   const [ageingTierFilter, setAgeingTierFilter] = useState(() => paramAgeingTier || "all");
   const [ageingStatusFilter, setAgeingStatusFilter] = useState(() => paramAgeingStatus || "all");
+  const [urgencyFilter, setUrgencyFilter] = useState(() => paramUrgency || "all");
+  const [employeeFilter, setEmployeeFilter] = useState(() => paramEmployee || "all");
   const [filterPreset, setFilterPreset] = useState(() => {
     if (paramStart && paramEnd) return "custom_param";
     if (paramPeriod === "monthly" && paramMonth === "9") return "october";
@@ -81,9 +81,13 @@ export default function SalesOrdersBreakdown() {
   useEffect(() => {
     const tier = searchParams.get("ageingTier");
     const status = searchParams.get("ageingStatus");
+    const urg = searchParams.get("urgency");
+    const emp = searchParams.get("employee");
     const lbl = searchParams.get("label");
     if (tier !== null) setAgeingTierFilter(tier || "all");
     if (status !== null) setAgeingStatusFilter(status || "all");
+    setUrgencyFilter(urg || "all");
+    setEmployeeFilter(emp || "all");
     if (lbl !== null) setActiveFilterLabel(lbl);
   }, [searchParams]);
 
@@ -111,6 +115,15 @@ export default function SalesOrdersBreakdown() {
     window.addEventListener("focus", handleFocus);
     return () => window.removeEventListener("focus", handleFocus);
   }, []);
+
+  // Format date as DD-MM-YYYY
+  const formatDateDDMMYYYY = (dateObj) => {
+    if (!(dateObj instanceof Date) || Number.isNaN(dateObj.getTime())) return "—";
+    const dd = String(dateObj.getDate()).padStart(2, "0");
+    const mm = String(dateObj.getMonth() + 1).padStart(2, "0");
+    const yyyy = dateObj.getFullYear();
+    return `${dd}-${mm}-${yyyy}`;
+  };
 
   // Format currency in INR
   const formatINR = (val, compact = false) => {
@@ -156,8 +169,36 @@ export default function SalesOrdersBreakdown() {
 
     const now = new Date();
 
+    const parseOrderDate = (l) => {
+      if (l.createdAt) {
+        const dt = new Date(l.createdAt);
+        if (!isNaN(dt.getTime())) return dt;
+      }
+      const raw = l.createdOn || l.deliveryDate || l.date;
+      if (typeof raw === "string") {
+        const ymd = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (ymd) {
+          return new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]), 12, 0, 0);
+        }
+        const dt = new Date(raw);
+        if (!isNaN(dt.getTime())) return dt;
+      }
+      return new Date("2026-10-15");
+    };
+
     return leads
-      .filter((l) => l.query === "order" || l.orderStage || l.totalQuantity || l.orderId)
+      .filter((l) => {
+        const q = (l.query || "").toLowerCase().trim();
+        const appr = (l.approvalStatus || "").toLowerCase().trim();
+        const leadAppr = (l.leadApproval?.status || "").toLowerCase().trim();
+        return (
+          (q === "order" || Boolean(l.orderId) || Boolean(l.orderStage) || Boolean(l.totalQuantity)) &&
+          q !== "lead" &&
+          !l.isDraft &&
+          appr !== "draft" &&
+          leadAppr !== "draft"
+        );
+      })
       .map((l) => {
         const rawNet = Number(l.netAmount);
         const rawTotal = Number(l.totalAmount);
@@ -173,9 +214,16 @@ export default function SalesOrdersBreakdown() {
         else if (!isNaN(rawTotal) && rawTotal > 0 && rawTotal < 50000000) safeRev = rawTotal;
         else if (qty > 0 && ppp > 0) safeRev = qty * ppp;
 
-        const dateStr = l.createdAt || l.deliveryDate || "2026-10-15";
-        const d = new Date(dateStr);
-        const validDate = isNaN(d.getTime()) ? new Date("2026-10-15") : d;
+        const validDate = parseOrderDate(l);
+
+        const urgStr = (l.urgency || "").toLowerCase().trim();
+        const isUrgentOrder =
+          urgStr === "yes" ||
+          urgStr.includes("urgent") ||
+          urgStr === "high" ||
+          (l.priority || "").toLowerCase().trim() === "urgent" ||
+          (l.orderType || "").toLowerCase().trim() === "urgent" ||
+          Boolean(l.isUrgent);
 
         const stage = (l.orderStage || "sample").toLowerCase().trim();
         const normStage = ["sample", "partial", "complete"].includes(stage) ? stage : "sample";
@@ -221,6 +269,7 @@ export default function SalesOrdersBreakdown() {
           revenue: safeRev,
           unitPrice: ppp || (qty > 0 ? Math.round(safeRev / qty) : 0),
           date: validDate,
+          isUrgentOrder,
           normStage,
           employeeName,
           itemNames,
@@ -239,6 +288,30 @@ export default function SalesOrdersBreakdown() {
     if (!normalizedOrders.length) return [];
 
     let list = normalizedOrders;
+
+    // Filter by Employee (when passed from CEO Dashboard employee selector)
+    if (employeeFilter && employeeFilter !== "all") {
+      const target = employeeFilter.toLowerCase().trim();
+      list = list.filter((l) => {
+        const itemEmp = (l.employeeName || "").toLowerCase().trim();
+        const itemAssigned = (l.assignedTo || "").toLowerCase().trim();
+        const itemCreatedBy = (l.createdBy || "").toLowerCase().trim();
+        const itemSales = (l.salesPerson || l.salesRep || "").toLowerCase().trim();
+        return (
+          (itemEmp && (itemEmp === target || itemEmp.includes(target) || target.includes(itemEmp))) ||
+          (itemAssigned && (itemAssigned === target || itemAssigned.includes(target) || target.includes(itemAssigned))) ||
+          (itemCreatedBy && (itemCreatedBy === target || itemCreatedBy.includes(target) || target.includes(itemCreatedBy))) ||
+          (itemSales && (itemSales === target || itemSales.includes(target) || target.includes(itemSales)))
+        );
+      });
+    }
+
+    // Filter by Order Type (Standard / Urgent)
+    if (urgencyFilter === "urgent") {
+      list = list.filter((o) => o.isUrgentOrder === true);
+    } else if (urgencyFilter === "standard") {
+      list = list.filter((o) => o.isUrgentOrder === false);
+    }
 
     // Filter by Ageing Status (Completed / Pending / All)
     if (ageingStatusFilter === "completed") {
@@ -300,7 +373,7 @@ export default function SalesOrdersBreakdown() {
 
     // Default "all"
     return list;
-  }, [normalizedOrders, filterPreset, paramStart, paramEnd, customStart, customEnd, ageingTierFilter, ageingStatusFilter]);
+  }, [normalizedOrders, filterPreset, paramStart, paramEnd, customStart, customEnd, ageingTierFilter, ageingStatusFilter, urgencyFilter, employeeFilter]);
 
   // Apply Search, Stage Filter & Sorting
   const displayedOrders = useMemo(() => {
@@ -358,61 +431,12 @@ export default function SalesOrdersBreakdown() {
     };
   }, [displayedOrders]);
 
-  // Handle Export CSV
-  const handleExportCSV = () => {
-    if (!displayedOrders.length) return;
-    const headers = [
-      "Order ID",
-      "Date",
-      "Client Name",
-      "Company Name",
-      "Units (Qty)",
-      "Unit Price (INR)",
-      "Revenue (INR)",
-      "Pipeline Stage",
-      "Substage",
-      "Age (Days)",
-      "Ageing Tier",
-      "Fulfillment Status",
-      "Products",
-      "Printing Type",
-      "Assigned Rep",
-    ];
-
-    const rows = displayedOrders.map((o) => [
-      `"${o.orderId}"`,
-      `"${o.date.toLocaleDateString("en-IN")} ${o.date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}"`,
-      `"${(o.clientName || "").replace(/"/g, '""')}"`,
-      `"${(o.companyName || "").replace(/"/g, '""')}"`,
-      o.units,
-      o.unitPrice,
-      o.revenue,
-      `"${o.normStage}"`,
-      `"${o.subStageName}"`,
-      o.daysAge,
-      `"${o.ageingTier}"`,
-      `"${o.isCompleted ? 'Completed' : 'Pending'}"`,
-      `"${(o.itemNames || "").replace(/"/g, '""')}"`,
-      `"${(o.printTypes || "").replace(/"/g, '""')}"`,
-      `"${(o.employeeName || "").replace(/"/g, '""')}"`,
-    ]);
-
-    const csvContent =
-      "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `sales_orders_breakdown_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
   const clearSpecificFilter = () => {
     setActiveFilterLabel(null);
     setAgeingTierFilter("all");
     setAgeingStatusFilter("all");
+    setUrgencyFilter("all");
+    setEmployeeFilter("all");
     setFilterPreset("all");
     setSearchParams({});
   };
@@ -427,169 +451,56 @@ export default function SalesOrdersBreakdown() {
 
   return (
     <div className="sales-breakdown-page">
-      {/* Top Header Card */}
-      <div className="sbd-header-card">
+      {/* Unified Orders Breakdown Card */}
+      <div className="sbd-table-card">
         <div className="sbd-top-nav-row">
           <button className="sbd-back-btn" onClick={handleBack} title="Go to previous page">
             <ArrowLeft size={16} /> Back to Dashboard
           </button>
+        </div>
 
-          <div className="sbd-header-actions">
-            <button className="sbd-action-btn" onClick={fetchLeads} title="Refresh data">
-              <Clock size={14} className={loading ? "spin-animation" : ""} /> Refresh
-            </button>
-            <button
-              className="sbd-action-btn primary"
-              onClick={handleExportCSV}
-              disabled={displayedOrders.length === 0}
+        {/* Filter & Search Controls Bar */}
+        <div className="sbd-controls-bar">
+          <div className="sbd-search-wrapper">
+            <Search size={16} color="#94a3b8" />
+            <input
+              type="text"
+              placeholder="Search by Order ID (ORD...), Client, Company, Product..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="sbd-search-input"
+            />
+            {searchQuery && (
+              <X size={15} color="#94a3b8" style={{ cursor: "pointer" }} onClick={() => setSearchQuery("")} />
+            )}
+          </div>
+
+          <div className="sbd-dropdowns-group">
+            <select
+              value={urgencyFilter}
+              onChange={(e) => setUrgencyFilter(e.target.value)}
+              className="sbd-select"
+              aria-label="Filter by order priority"
             >
-              <Download size={14} /> Export CSV
-            </button>
+              <option value="all">All Orders (Std + Urg)</option>
+              <option value="standard">Standard Only</option>
+              <option value="urgent">Urgent Only</option>
+            </select>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="sbd-select"
+            >
+              <option value="date_desc">Newest First</option>
+              <option value="date_asc">Oldest First</option>
+              <option value="rev_desc">Revenue: High to Low</option>
+              <option value="rev_asc">Revenue: Low to High</option>
+              <option value="order_asc">Order Number (A-Z)</option>
+            </select>
           </div>
         </div>
 
-        <div className="sbd-title-block">
-          <h1>
-            <Layers size={24} color="#6366f1" /> Sales & Orders Breakdown
-          </h1>
-        </div>
-
-        {/* Time Period Filter Chips Strip */}
-        <div className="sbd-period-chips">
-          <button
-            className={`sbd-chip ${filterPreset === "all" ? "active" : ""}`}
-            onClick={() => {
-              setFilterPreset("all");
-              setActiveFilterLabel(null);
-            }}
-          >
-            All Orders ({normalizedOrders.length})
-          </button>
-
-          <button
-            className={`sbd-chip ${filterPreset === "today" ? "active" : ""}`}
-            onClick={() => {
-              setFilterPreset("today");
-              setActiveFilterLabel("Today (Monday, Nov 16)");
-            }}
-          >
-            <Clock size={12} /> Today (Nov 16)
-          </button>
-
-          <button
-            className={`sbd-chip ${filterPreset === "yesterday" ? "active" : ""}`}
-            onClick={() => {
-              setFilterPreset("yesterday");
-              setActiveFilterLabel("Yesterday (Sun, Nov 15)");
-            }}
-          >
-            Yesterday (Nov 15)
-          </button>
-
-          <button
-            className={`sbd-chip ${filterPreset === "past_7_days" ? "active" : ""}`}
-            onClick={() => {
-              setFilterPreset("past_7_days");
-              setActiveFilterLabel("Past 7 Days");
-            }}
-          >
-            Past 7 Days
-          </button>
-
-          <button
-            className={`sbd-chip ${filterPreset === "this_month" ? "active" : ""}`}
-            onClick={() => {
-              setFilterPreset("this_month");
-              setActiveFilterLabel("November 2026");
-            }}
-          >
-            November 2026
-          </button>
-
-          <button
-            className={`sbd-chip ${filterPreset === "october" ? "active" : ""}`}
-            onClick={() => {
-              setFilterPreset("october");
-              setActiveFilterLabel("October 2026");
-            }}
-          >
-            October 2026
-          </button>
-
-          {filterPreset === "custom_param" && (
-            <button className="sbd-chip active" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Calendar size={12} /> {activeFilterLabel || "Selected Period"}
-            </button>
-          )}
-
-          <button
-            className={`sbd-chip ${filterPreset === "custom" ? "active" : ""}`}
-            onClick={() => {
-              setFilterPreset("custom");
-              setActiveFilterLabel("Custom Date Range");
-            }}
-          >
-            <Filter size={12} /> Custom Range
-          </button>
-
-          {filterPreset === "custom" && (
-            <div className="sbd-custom-date-box">
-              <span>From:</span>
-              <input
-                type="date"
-                value={customStart}
-                onChange={(e) => setCustomStart(e.target.value)}
-                className="sbd-custom-date-input"
-              />
-              <span>To:</span>
-              <input
-                type="date"
-                value={customEnd}
-                onChange={(e) => setCustomEnd(e.target.value)}
-                className="sbd-custom-date-input"
-              />
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Filter & Search Controls Bar */}
-      <div className="sbd-controls-bar">
-        <div className="sbd-search-wrapper">
-          <Search size={16} color="#94a3b8" />
-          <input
-            type="text"
-            placeholder="Search by Order ID (ORD...), Client, Company, Product..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="sbd-search-input"
-          />
-          {searchQuery && (
-            <X size={15} color="#94a3b8" style={{ cursor: "pointer" }} onClick={() => setSearchQuery("")} />
-          )}
-        </div>
-
-        <div className="sbd-dropdowns-group">
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-            className="sbd-select"
-          >
-            <option value="date_desc">Newest First</option>
-            <option value="date_asc">Oldest First</option>
-            <option value="age_desc">Age: Oldest (Highest Days)</option>
-            <option value="age_asc">Age: Newest (Lowest Days)</option>
-            <option value="units_desc">Units: High to Low</option>
-            <option value="units_asc">Units: Low to High</option>
-            <option value="rev_desc">Revenue: High to Low</option>
-            <option value="rev_asc">Revenue: Low to High</option>
-            <option value="order_asc">Order Number (A-Z)</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Detailed Orders Data Table */}
-      <div className="sbd-table-card">
+        {/* Detailed Orders Data Table */}
         <div className="sbd-table-wrapper">
           <table className="sbd-table">
             <thead>
@@ -598,25 +509,22 @@ export default function SalesOrdersBreakdown() {
                 <th>Order Date</th>
                 <th>Client & Company</th>
                 <th>Products & Specs</th>
-                <th>Units (Quantity)</th>
-                <th>Unit Price</th>
                 <th>Revenue (INR)</th>
                 <th>Pipeline Stage</th>
-                <th>Age / Turnaround</th>
                 <th>Sales Rep</th>
               </tr>
             </thead>
             <tbody>
               {loading && displayedOrders.length === 0 ? (
                 <tr>
-                  <td colSpan="10" style={{ textAlign: "center", padding: "48px", color: "#64748b" }}>
+                  <td colSpan="7" style={{ textAlign: "center", padding: "48px", color: "#64748b" }}>
                     <Clock size={24} className="spin-animation" style={{ marginBottom: "8px" }} />
                     <div>Loading orders breakdown...</div>
                   </td>
                 </tr>
               ) : displayedOrders.length === 0 ? (
                 <tr>
-                  <td colSpan="10" style={{ textAlign: "center", padding: "48px", color: "#94a3b8" }}>
+                  <td colSpan="7" style={{ textAlign: "center", padding: "48px", color: "#94a3b8" }}>
                     <Package size={28} style={{ opacity: 0.5, marginBottom: "8px" }} />
                     <div style={{ fontWeight: 600, fontSize: "14px", color: "#475569" }}>No orders found matching your criteria.</div>
                     <p style={{ margin: "4px 0 12px 0", fontSize: "12px" }}>Try selecting "All Orders" or changing search keywords.</p>
@@ -638,7 +546,7 @@ export default function SalesOrdersBreakdown() {
                     </td>
                     <td>
                       <span style={{ fontWeight: 600, color: "#334155" }}>
-                        {o.date.toLocaleDateString("en-IN", { month: "short", day: "numeric", year: "numeric" })}
+                        {formatDateDDMMYYYY(o.date)}
                       </span>
                       <div style={{ fontSize: "11px", color: "#94a3b8" }}>
                         {o.date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
@@ -652,17 +560,9 @@ export default function SalesOrdersBreakdown() {
                       <div style={{ fontWeight: 600, color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                         {o.itemNames}
                       </div>
-                      <div style={{ fontSize: "11px", color: "#6366f1" }}>
+                      <div style={{ fontSize: "11px", color: "#64748b" }}>
                         {o.printTypes}
                       </div>
-                    </td>
-                    <td>
-                      <span className="sbd-units-pill">
-                        <Package size={12} /> {o.units.toLocaleString("en-IN")} pcs
-                      </span>
-                    </td>
-                    <td style={{ fontWeight: 600, color: "#475569" }}>
-                      ₹ {o.unitPrice.toLocaleString("en-IN")}
                     </td>
                     <td>
                       <span className="sbd-revenue-text">
@@ -673,16 +573,6 @@ export default function SalesOrdersBreakdown() {
                       <span className={`sbd-stage-badge ${o.normStage}`}>
                         {o.normStage}
                       </span>
-                    </td>
-                    <td>
-                      <div className={`sbd-ageing-pill ${o.ageingTier}`}>
-                        <span className="sbd-ageing-dot"></span>
-                        <span className="sbd-ageing-days">{o.daysAge}d</span>
-                        <span className="sbd-ageing-status">{o.isCompleted ? '✓ Completed' : 'Pending'}</span>
-                      </div>
-                      <div style={{ fontSize: "10.5px", color: "#64748b", marginTop: "2px", textTransform: "capitalize" }}>
-                        Substage: <strong>{o.subStageName}</strong>
-                      </div>
                     </td>
                     <td>
                       <span style={{ fontSize: "12px", fontWeight: 600, color: "#475569" }}>
@@ -727,13 +617,13 @@ export default function SalesOrdersBreakdown() {
               <div className="sbd-specs-grid">
                 <div className="sbd-spec-item">
                   <div className="label">Total Units Sold</div>
-                  <div className="value" style={{ color: "#4f46e5" }}>
+                  <div className="value">
                     {selectedOrderModal.units.toLocaleString("en-IN")} Units (pcs)
                   </div>
                 </div>
                 <div className="sbd-spec-item">
                   <div className="label">Total Revenue (Net)</div>
-                  <div className="value" style={{ color: "#059669" }}>
+                  <div className="value">
                     ₹ {selectedOrderModal.revenue.toLocaleString("en-IN")}
                   </div>
                 </div>
@@ -792,7 +682,7 @@ export default function SalesOrdersBreakdown() {
                             <td>{it.color || "Standard"}</td>
                             <td style={{ fontWeight: 700 }}>{it.quantity || selectedOrderModal.units} pcs</td>
                             <td>₹ {it.rate || selectedOrderModal.unitPrice}</td>
-                            <td style={{ fontWeight: 700, color: "#059669" }}>
+                            <td style={{ fontWeight: 700, color: "#0f172a" }}>
                               ₹ {(it.amount || ((it.quantity || selectedOrderModal.units) * (it.rate || selectedOrderModal.unitPrice))).toLocaleString("en-IN")}
                             </td>
                           </tr>

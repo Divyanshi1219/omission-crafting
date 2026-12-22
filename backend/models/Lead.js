@@ -412,6 +412,18 @@ const leadSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: {},
     },
+    embroideryStockDispatchData: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+    embroideryVendorReceivedData: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+    embroideryVendorDispatchData: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
     isCompleted: {
       type: Boolean,
       default: false,

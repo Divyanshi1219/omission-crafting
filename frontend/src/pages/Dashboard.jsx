@@ -875,6 +875,30 @@ function Dashboard() {
     navigate(`/sales/orders?${params.toString()}`);
   };
 
+  // Open Sales Orders Ledger breakdown for a clicked Weekly Activity bar/day
+  const handleOpenWeeklyActivityOrders = (dayItem, urgencyType = "all") => {
+    if (!dayItem || !dayItem.dayStart || !dayItem.dayEnd) return;
+    const params = new URLSearchParams();
+    const urgSuffix =
+      urgencyType === "urgent"
+        ? " • Urgent"
+        : urgencyType === "standard"
+        ? " • Standard"
+        : "";
+    params.set("label", `${dayItem.day} (${dayItem.dateLabel})${urgSuffix}`);
+    params.set("period", "daily");
+    params.set("source", "weekly_activity");
+    params.set("start", dayItem.dayStart.toISOString());
+    params.set("end", dayItem.dayEnd.toISOString());
+    if (urgencyType && urgencyType !== "all") {
+      params.set("urgency", urgencyType);
+    }
+    if (selectedOverviewEmployee !== "all") {
+      params.set("employee", selectedOverviewEmployee);
+    }
+    navigate(`/sales/orders?${params.toString()}`);
+  };
+
   // Clean, live aggregated sales data from actual database orders
   const salesOverviewData = useMemo(() => {
     // For executive company sales overview, prioritize full real leads
@@ -1181,9 +1205,13 @@ function Dashboard() {
     const dayMap = {};
     dayOrder.forEach((dn, idx) => {
       const d = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + idx);
+      const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+      const dayEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
       dayMap[dn] = {
         day: dn,
         dateLabel: fmtShort(d),
+        dayStart,
+        dayEnd,
         standard: 0,
         urgent: 0,
         total: 0,
@@ -3258,8 +3286,11 @@ function Dashboard() {
                             data-testid={`velocity-bar-${item.day.toLowerCase()}`}
                             className="velocity-bar-group"
                             onMouseEnter={() => setHoveredDay(item)}
+                            onClick={() => handleOpenWeeklyActivityOrders(item, "all")}
+                            style={{ cursor: "pointer" }}
                           >
-                            {/* Full-height hit area for smooth hover response */}
+                            <title>{`${item.day} (${item.dateLabel}): ${item.total} ${item.total === 1 ? "order" : "orders"} (${item.standard} Std, ${item.urgent} Urg) — click to view`}</title>
+                            {/* Full-height hit area for smooth hover & click response */}
                             <rect
                               x={x - 6}
                               y="0"
@@ -3287,7 +3318,14 @@ function Dashboard() {
                                 rx="5"
                                 fill={item.isPeak ? "url(#peakGlowGrad)" : "url(#stdBarGrad)"}
                                 className="velocity-bar-rect"
-                              />
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenWeeklyActivityOrders(item, "standard");
+                                }}
+                                style={{ cursor: "pointer" }}
+                              >
+                                <title>{`${item.day} (${item.dateLabel}): ${item.standard} Standard ${item.standard === 1 ? "order" : "orders"} — click to view`}</title>
+                              </rect>
                             )}
                             {urgentH > 0 && (
                               <rect
@@ -3298,7 +3336,14 @@ function Dashboard() {
                                 rx="5"
                                 fill="url(#urgentBarGrad)"
                                 className="velocity-bar-rect"
-                              />
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenWeeklyActivityOrders(item, "urgent");
+                                }}
+                                style={{ cursor: "pointer" }}
+                              >
+                                <title>{`${item.day} (${item.dateLabel}): ${item.urgent} Urgent ${item.urgent === 1 ? "order" : "orders"} — click to view`}</title>
+                              </rect>
                             )}
 
                             {item.isPeak && item.total > 0 && (

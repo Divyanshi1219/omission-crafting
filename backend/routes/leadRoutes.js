@@ -132,6 +132,9 @@ router.get("/", async (req, res) => {
             "completePrintingData.attachments": 0,
             "completeQualityCheckData.attachments": 0,
             "completePackagingData.attachments": 0,
+            "embroideryStockDispatchData.attachments": 0,
+            "embroideryVendorReceivedData.attachments": 0,
+            "embroideryVendorDispatchData.attachments": 0,
           }
     )
       .sort({ updatedAt: -1, createdAt: -1 })
@@ -207,26 +210,48 @@ router.get("/", async (req, res) => {
           updates.stockTaskStage = "verification";
           needsUpdate = true;
         }
-        // If printingSubmitted is true, but cutting not completed: stage is logo_cutting
-        if (l.productionTaskData?.printingSubmitted === true && l.productionTaskStage !== "completed") {
-          if (l.productionTaskStage !== "logo_cutting") {
-            l.productionTaskStage = "logo_cutting";
-            updates.productionTaskStage = "logo_cutting";
+        if (!isEmbroidery(l)) {
+          // If printingSubmitted is true, but cutting not completed: stage is logo_cutting
+          if (l.productionTaskData?.printingSubmitted === true && l.productionTaskStage !== "completed") {
+            if (l.productionTaskStage !== "logo_cutting") {
+              l.productionTaskStage = "logo_cutting";
+              updates.productionTaskStage = "logo_cutting";
+              needsUpdate = true;
+            }
+            if (l.productionApproval?.status !== "Pending") {
+              l.productionApproval = { status: "Pending", note: "", author: "Marcus Vance", updatedAt: new Date() };
+              updates.productionApproval = l.productionApproval;
+              needsUpdate = true;
+            }
+          } else if (l.productionTaskStage !== "completed" && !l.productionTaskData?.printingSubmitted) {
+            if (l.productionTaskStage !== "logo_printing") {
+              l.productionTaskStage = "logo_printing";
+              updates.productionTaskStage = "logo_printing";
+              needsUpdate = true;
+            }
+            if (l.productionApproval?.status !== "Pending") {
+              l.productionApproval = { status: "Pending", note: "", author: "Marcus Vance", updatedAt: null };
+              updates.productionApproval = l.productionApproval;
+              needsUpdate = true;
+            }
+          }
+        } else {
+          if (
+            l.stockTaskStage === "completed" &&
+            l.stockApproval?.status === "Approved" &&
+            String(l.subStage || "").toLowerCase().trim() === "printing"
+          ) {
+            l.subStage = "stock-dispatch";
+            updates.subStage = "stock-dispatch";
             needsUpdate = true;
           }
-          if (l.productionApproval?.status !== "Pending") {
-            l.productionApproval = { status: "Pending", note: "", author: "Marcus Vance", updatedAt: new Date() };
-            updates.productionApproval = l.productionApproval;
-            needsUpdate = true;
-          }
-        } else if (l.productionTaskStage !== "completed" && !l.productionTaskData?.printingSubmitted) {
-          if (l.productionTaskStage !== "logo_printing") {
-            l.productionTaskStage = "logo_printing";
-            updates.productionTaskStage = "logo_printing";
-            needsUpdate = true;
-          }
-          if (l.productionApproval?.status !== "Pending") {
-            l.productionApproval = { status: "Pending", note: "", author: "Marcus Vance", updatedAt: null };
+          if (l.productionApproval?.status === "Pending") {
+            l.productionApproval = {
+              status: "Not Applicable",
+              note: "Not required for Embroidery",
+              author: "N/A",
+              updatedAt: new Date(),
+            };
             updates.productionApproval = l.productionApproval;
             needsUpdate = true;
           }
@@ -322,7 +347,10 @@ const formatSubStageLabel = (s) => {
   if (str === "customer-approval-awaiting") return "Customer Approval Awaiting";
   if (str === "quality-check") return "Quality Check";
   if (str === "payment-confirmation") return "Payment Confirmation";
-  if (str === "delivery-pending") return "Delivery Pending";
+  if (str === "delivery-pending") return "Ready to Deliver";
+  if (str === "stock-dispatch") return "Stock Dispatch";
+  if (str === "vendor-received") return "Vendor Received";
+  if (str === "vendor-dispatch-at-staging-room" || str === "vendor-dispatch") return "Vendor Dispatch at Staging Room";
   if (str === "customer-support") return "Customer Support";
   if (str === "completed-orders") return "Completed Orders";
   if (str === "logo-printing") return "Logo Printing";
@@ -1359,6 +1387,7 @@ router.patch("/:id/stock-task", async (req, res) => {
     const actorName = author || "Elena Rostova";
     let movedToPrinting = false;
     let movedToFromStock = false;
+    let movedToStockDispatch = false;
 
     if (action === "submit") {
       if (stage === "verification") {
@@ -1408,8 +1437,8 @@ router.patch("/:id/stock-task", async (req, res) => {
         if (isEmb) {
           lead.approvalStatus = "Approved";
           if (!lead.orderStage) lead.orderStage = "sample";
-          lead.subStage = "printing";
-          movedToPrinting = true;
+          lead.subStage = "stock-dispatch";
+          movedToStockDispatch = true;
         } else if (isSampleOrPartialOrder) {
           lead.stockHandoverComplete = false;
         } else if (lead.productionApproval?.status === "Approved") {
@@ -1454,10 +1483,10 @@ router.patch("/:id/stock-task", async (req, res) => {
     const nextStockLabel = lead.stockTaskStage === "staging_room" && isEmb ? "Embroidery Staging Room" : formatSubStageLabel(lead.stockTaskStage || "completed");
     const logChanges = [
       `From: Stock Room → ${stockStageLabel}`,
-      movedToPrinting
-        ? isEmb
-          ? `To: ${formatStageLabel(lead.orderStage || "sample")} → Printing (Embroidery Stock Clearance Approved)`
-          : `To: ${formatStageLabel(lead.orderStage || "sample")} → Printing (Task 1 & Task 2 Clearances Approved)`
+      movedToStockDispatch
+        ? `To: ${formatStageLabel(lead.orderStage || "sample")} → Stock Dispatch (Embroidery Stock Clearance Approved)`
+        : movedToPrinting
+        ? `To: ${formatStageLabel(lead.orderStage || "sample")} → Printing (Task 1 & Task 2 Clearances Approved)`
         : movedToFromStock
         ? `To: ${formatStageLabel(lead.orderStage || "sample")} → From Stock (Task 1 & Task 2 Clearances Approved)`
         : `To: Stock Room → ${nextStockLabel}`,
@@ -1480,7 +1509,9 @@ router.patch("/:id/stock-task", async (req, res) => {
     if (targetAssignedTo) {
       logChanges.push(`Assigned To: ${targetAssignedTo}`);
     }
-    if (movedToPrinting) {
+    if (movedToStockDispatch) {
+      logChanges.push(`Stage Transition: Moved from Stock Room Clearance to ${formatStageLabel(lead.orderStage || "sample")} → Stock Dispatch`);
+    } else if (movedToPrinting) {
       logChanges.push(`Stage Transition: Moved from Stock Room Clearance to ${formatStageLabel(lead.orderStage || "sample")} → Printing`);
     } else if (movedToFromStock) {
       logChanges.push(`Stage Transition: Moved from Stock Room & Production Clearances to ${formatStageLabel(lead.orderStage || "sample")} → From Stock (Ready for Coordinator Handover)`);
@@ -1493,7 +1524,7 @@ router.patch("/:id/stock-task", async (req, res) => {
           : action === "submit"
           ? stage === "staging_room"
             ? isEmb
-              ? "Task 1 - Stock Room Approved (Embroidery Clearance Complete)"
+              ? "Task 1 - Stock Room Approved (Moved to Stock Dispatch)"
               : movedToFromStock
               ? "Task 1 & Task 2 Approved (Moved to From Stock)"
               : movedToPrinting
@@ -1501,7 +1532,9 @@ router.patch("/:id/stock-task", async (req, res) => {
               : "Task 1 - Stock Room Approved"
             : `Stock Task - ${stockStageLabel} Submitted`
           : `Stock Task - Referred Back from ${stockStageLabel}`,
-      stage: movedToPrinting
+      stage: movedToStockDispatch
+        ? `${formatStageLabel(lead.orderStage || "sample")} → Stock Dispatch`
+        : movedToPrinting
         ? `${formatStageLabel(lead.orderStage || "sample")} → Printing`
         : movedToFromStock
         ? `${formatStageLabel(lead.orderStage || "sample")} → From Stock`
@@ -1515,7 +1548,7 @@ router.patch("/:id/stock-task", async (req, res) => {
           : action === "submit"
           ? stage === "staging_room"
             ? isEmb
-              ? `Stock Room Embroidery Staging Room completed and Task 1 Clearance approved by ${actorName}. Application moved to ${formatStageLabel(lead.orderStage || "sample")} → Printing.`
+              ? `Stock Room Embroidery Staging Room completed and Task 1 Clearance approved by ${actorName}. Application moved to ${formatStageLabel(lead.orderStage || "sample")} → Stock Dispatch.`
               : `Stock Room Staging Room submitted and Task 1 Clearance approved by ${actorName}.${movedToFromStock ? ` Both Stock & Production clearances completed — Application moved to ${formatStageLabel(lead.orderStage || "sample")} → From Stock for Coordinator handover.` : movedToPrinting ? ` Both Stock & Production clearances completed — Application moved to ${formatStageLabel(lead.orderStage || "sample")} → Printing.` : ""}`
             : `Stock Room ${stockStageLabel} completed by ${actorName}. Advanced to ${nextStockLabel}.`
           : `Stock Room referred back from ${stockStageLabel} by ${actorName}.`,
@@ -1862,8 +1895,8 @@ router.patch("/:id/stage-transition", async (req, res) => {
         }
       }
 
-      // 3. Complete stage data mappings
-      if (activeStage === "complete" || toStage === "complete") {
+      // 3. Complete stage data mappings (also used by Embroidery final delivery & support stages)
+      if (activeStage === "complete" || toStage === "complete" || isEmbroidery(lead)) {
         lead.completeData = { ...(lead.completeData || {}), ...stageData };
         lead.markModified("completeData");
 
@@ -1904,6 +1937,27 @@ router.patch("/:id/stage-transition", async (req, res) => {
         if (fromSubStage === "customer-support" || toSubStage === "customer-support") {
           lead.completeCustomerSupportData = { ...(lead.completeCustomerSupportData || {}), ...stageData };
           lead.markModified("completeCustomerSupportData");
+        }
+      }
+
+      // 4. Embroidery stage data mappings
+      if (isEmbroidery(lead)) {
+        if (fromSubStage === "stock-dispatch" || toSubStage === "stock-dispatch") {
+          lead.embroideryStockDispatchData = { ...(lead.embroideryStockDispatchData || {}), ...stageData };
+          lead.markModified("embroideryStockDispatchData");
+        }
+        if (fromSubStage === "vendor-received" || toSubStage === "vendor-received") {
+          lead.embroideryVendorReceivedData = { ...(lead.embroideryVendorReceivedData || {}), ...stageData };
+          lead.markModified("embroideryVendorReceivedData");
+        }
+        if (
+          fromSubStage === "vendor-dispatch-at-staging-room" ||
+          toSubStage === "vendor-dispatch-at-staging-room" ||
+          fromSubStage === "vendor-dispatch" ||
+          toSubStage === "vendor-dispatch"
+        ) {
+          lead.embroideryVendorDispatchData = { ...(lead.embroideryVendorDispatchData || {}), ...stageData };
+          lead.markModified("embroideryVendorDispatchData");
         }
       }
     }
@@ -2140,10 +2194,11 @@ router.patch("/:id/stage-transition", async (req, res) => {
       };
     }
 
-    // Transition 3: Final step of Complete (Customer Support) completed -> Mark order as Completed!
-    if (action === "submit" && activeStage === "complete" && fromSubStage === "customer-support") {
-      lead.orderStage = "complete";
-      lead.subStage = isEmbroidery(lead) ? "customer-support" : "completed-orders";
+    // Transition 3: Final step of Complete or Embroidery (Customer Support) completed -> Mark order as Completed!
+    if (action === "submit" && fromSubStage === "customer-support" && (activeStage === "complete" || isEmbroidery(lead))) {
+      const isEmbOrder = isEmbroidery(lead);
+      lead.orderStage = isEmbOrder ? (lead.orderStage || "sample") : "complete";
+      lead.subStage = isEmbOrder ? "customer-support" : "completed-orders";
       lead.approvalStatus = "Completed";
       lead.isCompleted = true;
       lead.completedAt = new Date();
@@ -2153,6 +2208,21 @@ router.patch("/:id/stage-transition", async (req, res) => {
         approvedBy: author || "Customer Support",
       };
       lead.markModified("completeCustomerSupportData");
+    }
+
+    // Refer back from Embroidery Stock Dispatch -> resets Stock Room task back to Verification (first step)
+    if (action === "refer_back" && isEmbroidery(lead) && fromSubStage === "stock-dispatch") {
+      lead.orderStage = lead.orderStage || "sample";
+      lead.subStage = "order";
+      lead.approvalStatus = "Approved";
+      lead.stockTaskStage = "verification";
+      lead.stockApproval = {
+        status: "Pending",
+        note: comment || "Embroidery Stock Dispatch referred back to Stock Verification",
+        author: author || "Operator",
+        updatedAt: new Date(),
+      };
+      lead.markModified("stockApproval");
     }
 
     // Coordinator Sample Handover Endpoint
