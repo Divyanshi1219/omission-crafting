@@ -383,6 +383,7 @@ export default function RoleManagement() {
         orders: true,
         createLead: true,
         invoices: true,
+        vendors: true,
         tasks: true,
         stockRoom: true,
         approvals: true,
@@ -397,6 +398,8 @@ export default function RoleManagement() {
         canRequestDTF: true,
         canManageStock: true,
         canAssignBackup: true,
+        canManagePayments: true,
+        canManageVendors: true,
       });
       triggerAlert("success", "Applied Full Operations preset.");
     } else if (presetName === "sales") {
@@ -405,6 +408,7 @@ export default function RoleManagement() {
         orders: true,
         createLead: true,
         invoices: true,
+        vendors: false,
         tasks: false,
         stockRoom: false,
         approvals: false,
@@ -419,6 +423,8 @@ export default function RoleManagement() {
         canRequestDTF: false,
         canManageStock: false,
         canAssignBackup: true,
+        canManagePayments: false,
+        canManageVendors: false,
       });
       triggerAlert("success", "Applied Standard Sales preset.");
     } else if (presetName === "floor") {
@@ -427,6 +433,7 @@ export default function RoleManagement() {
         orders: true,
         createLead: false,
         invoices: false,
+        vendors: false,
         tasks: true,
         stockRoom: true,
         approvals: false,
@@ -441,6 +448,8 @@ export default function RoleManagement() {
         canRequestDTF: true,
         canManageStock: true,
         canAssignBackup: false,
+        canManagePayments: false,
+        canManageVendors: false,
       });
       triggerAlert("success", "Applied Floor & Warehouse Operations preset.");
     } else if (presetName === "view_only") {
@@ -449,6 +458,7 @@ export default function RoleManagement() {
         orders: true,
         createLead: false,
         invoices: false,
+        vendors: false,
         tasks: false,
         stockRoom: false,
         approvals: false,
@@ -463,6 +473,8 @@ export default function RoleManagement() {
         canRequestDTF: false,
         canManageStock: false,
         canAssignBackup: false,
+        canManagePayments: false,
+        canManageVendors: false,
       });
       triggerAlert("success", "Applied View Only preset.");
     } else if (presetName === "reset") {
@@ -1498,6 +1510,13 @@ export default function RoleManagement() {
                         <ReceiptText size={15} /> Invoices
                       </span>
                       <span>{localMenuPerms.invoices ? "✓ Visible" : "Hidden"}</span>
+                    </div>
+
+                    <div className={`mock-sidebar-item ${localMenuPerms.vendors ? "enabled" : "disabled"}`}>
+                      <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <Building2 size={15} /> Vendors
+                      </span>
+                      <span>{localMenuPerms.vendors ? "✓ Visible" : "Hidden"}</span>
                     </div>
 
                     <div className={`mock-sidebar-item ${localMenuPerms.stockRoom ? "enabled" : "disabled"}`}>

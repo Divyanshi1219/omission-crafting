@@ -33,50 +33,19 @@ import "./App.css";
 function AppContent({ darkMode, setDarkMode }) {
   const location = useLocation();
   const { currentUser } = useAuth();
-  const isAdmin = currentUser?.id === "admin";
-  const isSales =
-    currentUser?.role === "Sales Executive" ||
-    currentUser?.id?.startsWith("sales") ||
-    (currentUser?.department || "").toLowerCase().includes("sales");
-  const isLeadManager =
-    currentUser?.id === "lead_manager" ||
-    Boolean(currentUser?.role && currentUser.role.toLowerCase() === "lead manager") ||
-    Boolean(currentUser?.department && currentUser.department.toLowerCase() === "lead manager");
   const isCoordinator =
     currentUser?.id === "coordinator" ||
     Boolean(currentUser?.role && currentUser.role.toLowerCase() === "coordinator") ||
     Boolean(currentUser?.department && currentUser.department.toLowerCase() === "coordinator");
-  const isSalesOrAdmin = isSales || currentUser?.id === "admin" || isLeadManager;
-  const isTaskUser =
-    currentUser?.id === "stock" ||
-    currentUser?.id === "production" ||
-    currentUser?.id === "admin" ||
-    isCoordinator ||
-    Boolean(
-      currentUser?.role &&
-        (currentUser.role.toLowerCase().includes("stock") ||
-          (currentUser.role.toLowerCase().includes("production") && !currentUser.role.toLowerCase().includes("lead manager")))
-    ) ||
-    Boolean(
-      currentUser?.department &&
-        (currentUser.department.toLowerCase().includes("stock") ||
-          (currentUser.department.toLowerCase().includes("production") && !currentUser.department.toLowerCase().includes("lead manager")))
-    );
-  const isOnlyStockRoomUser =
-    (currentUser?.id === "stock" ||
-      currentUser?.role === "Stock Room Manager" ||
-      Boolean(currentUser?.role && currentUser.role.toLowerCase().includes("stock"))) &&
-    currentUser?.id !== "admin" &&
-    currentUser?.role !== "CEO";
 
-  const { canAccessMenu, isSuperAdmin, isAccountsUser } = usePermissions();
-  const canAccessInvoices = isSalesOrAdmin || isAccountsUser || canAccessMenu('invoices');
-  const canAccessAccountsOrders = isAccountsUser || isSuperAdmin || canAccessMenu('orders');
-  const canAccessVendors = isAccountsUser || isSuperAdmin || canAccessMenu('vendors');
-  const canAccessStock = isOnlyStockRoomUser || isAdmin || canAccessMenu('stockRoom');
-  const canAccessApprovals = isLeadManager || isAdmin || canAccessMenu('approvals');
-  const canAccessEmployees = isAdmin || canAccessMenu('employees');
-  const canAccessTasks = isTaskUser || canAccessMenu('tasks');
+  const { canAccessMenu, isSuperAdmin } = usePermissions();
+  const canAccessInvoices = isSuperAdmin || canAccessMenu('invoices');
+  const canAccessAccountsOrders = isSuperAdmin || canAccessMenu('orders');
+  const canAccessVendors = isSuperAdmin || canAccessMenu('vendors');
+  const canAccessStock = isSuperAdmin || canAccessMenu('stockRoom');
+  const canAccessApprovals = isSuperAdmin || canAccessMenu('approvals');
+  const canAccessEmployees = isSuperAdmin || canAccessMenu('employees');
+  const canAccessTasks = isSuperAdmin || canAccessMenu('tasks');
   const canAccessConsole = isSuperAdmin || canAccessMenu('console');
 
   const isLoginPage = location.pathname === "/login";

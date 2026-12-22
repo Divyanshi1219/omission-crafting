@@ -364,10 +364,18 @@ router.put("/:id", async (req, res) => {
     if (dashboardView !== undefined) role.dashboardView = dashboardView;
 
     if (menuPermissions) {
-      role.menuPermissions = { ...role.menuPermissions, ...menuPermissions };
+      const existingMenu =
+        typeof role.menuPermissions?.toObject === "function"
+          ? role.menuPermissions.toObject()
+          : role.menuPermissions || {};
+      role.menuPermissions = { ...existingMenu, ...menuPermissions };
     }
     if (actionPermissions) {
-      role.actionPermissions = { ...role.actionPermissions, ...actionPermissions };
+      const existingActions =
+        typeof role.actionPermissions?.toObject === "function"
+          ? role.actionPermissions.toObject()
+          : role.actionPermissions || {};
+      role.actionPermissions = { ...existingActions, ...actionPermissions };
     }
     if (Array.isArray(assignedEmployees)) {
       role.assignedEmployees = assignedEmployees;

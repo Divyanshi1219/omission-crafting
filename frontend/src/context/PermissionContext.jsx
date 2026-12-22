@@ -308,19 +308,35 @@ export function PermissionProvider({ children }) {
       const uRole = (user.role || "").toLowerCase().trim();
       const uDept = (user.department || "").toLowerCase().trim();
 
-      return roles.filter((role) => {
+      // 1. Explicit assignments (and CEO super-admin identity) take precedence over fallbacks
+      const explicitRoles = roles.filter((role) => {
         if (role.slug === "ceo" && (uId === "admin" || uRole === "ceo" || uName.startsWith("adam"))) {
           return true;
         }
 
-        // Direct assigned employees match
         const isExplicitlyAssigned = (role.assignedEmployees || []).some((assigned) => {
           const a = String(assigned).toLowerCase().trim();
-          return a === uName || a === uId || a === uEmail;
+          return a && (a === uName || a === uId || (uEmail && a === uEmail));
         });
         if (isExplicitlyAssigned) return true;
 
-        // Fallback default role match
+        if (
+          role.slug === uId.replace(/^role_/, "") ||
+          role.name.toLowerCase() === uRole ||
+          role.name.toLowerCase() === uName
+        ) {
+          return true;
+        }
+
+        return false;
+      });
+
+      if (explicitRoles.length > 0) {
+        return explicitRoles;
+      }
+
+      // 2. Fallback default role match only when user has no explicit role assignment
+      return roles.filter((role) => {
         if (role.slug === "sales_executive") {
           return uRole === "sales executive" || uId.startsWith("sales") || uDept === "sales";
         }
@@ -361,11 +377,6 @@ export function PermissionProvider({ children }) {
             uRole.includes("finance") ||
             uDept.includes("finance")
           );
-        }
-
-        // Custom role match by name or role_slug
-        if (role.slug === uId.replace(/^role_/, "") || role.name.toLowerCase() === uRole || role.name.toLowerCase() === uName) {
-          return true;
         }
 
         return false;

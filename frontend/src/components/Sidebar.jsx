@@ -23,42 +23,25 @@ import { usePermissions } from "../context/PermissionContext";
 function Sidebar() {
   const { currentUser } = useAuth();
   const isAdmin = currentUser?.id === "admin";
-  const isSales = currentUser?.role === "Sales Executive" || currentUser?.id?.startsWith("sales");
-  const isLeadManager =
-    currentUser?.id === "lead_manager" ||
-    Boolean(currentUser?.role && currentUser.role.toLowerCase() === "lead manager");
   const isCoordinator =
     currentUser?.id === "coordinator" ||
     Boolean(currentUser?.role && currentUser.role.toLowerCase() === "coordinator") ||
     Boolean(currentUser?.department && currentUser.department.toLowerCase() === "coordinator");
-  const isInvoiceUser = isSales || currentUser?.id === "admin" || isLeadManager;
-  const isTaskUser =
-    isCoordinator ||
-    currentUser?.id === "stock" ||
-    currentUser?.id === "production" ||
-    currentUser?.id === "admin" ||
-    Boolean(currentUser?.role && (currentUser.role.toLowerCase().includes("stock") || (currentUser.role.toLowerCase().includes("production") && !currentUser.role.toLowerCase().includes("lead manager"))));
   const isStockUser =
     currentUser?.id === "stock" ||
     Boolean(currentUser?.role && currentUser.role.toLowerCase().includes("stock"));
-  const isOnlyStockRoomUser =
-    (currentUser?.id === "stock" ||
-      currentUser?.role === "Stock Room Manager" ||
-      Boolean(currentUser?.role && currentUser.role.toLowerCase().includes("stock"))) &&
-    currentUser?.id !== "admin" &&
-    currentUser?.role !== "CEO";
   const isProductionUser =
     currentUser?.id === "production" ||
     Boolean(currentUser?.role && currentUser.role.toLowerCase().includes("production") && !currentUser.role.toLowerCase().includes("lead manager"));
   const { canAccessMenu, isSuperAdmin, isAccountsUser } = usePermissions();
-  const showDashboard = canAccessMenu('dashboard');
+  const showDashboard = isSuperAdmin || canAccessMenu('dashboard');
   const showEmployees = isSuperAdmin || canAccessMenu('employees');
-  const showApprovals = isSuperAdmin || isLeadManager || canAccessMenu('approvals');
-  const showOrders = canAccessMenu('orders');
-  const showInvoices = isSuperAdmin || isInvoiceUser || isAccountsUser || canAccessMenu('invoices');
-  const showVendors = isSuperAdmin || isAccountsUser || canAccessMenu('vendors');
-  const showTasks = isSuperAdmin || isTaskUser || canAccessMenu('tasks');
-  const showStockRoom = isSuperAdmin || isOnlyStockRoomUser || canAccessMenu('stockRoom');
+  const showApprovals = isSuperAdmin || canAccessMenu('approvals');
+  const showOrders = isSuperAdmin || canAccessMenu('orders');
+  const showInvoices = isSuperAdmin || canAccessMenu('invoices');
+  const showVendors = isSuperAdmin || canAccessMenu('vendors');
+  const showTasks = isSuperAdmin || canAccessMenu('tasks');
+  const showStockRoom = isSuperAdmin || canAccessMenu('stockRoom');
   const showConsole = isSuperAdmin || canAccessMenu('console');
 
   const location = useLocation();
@@ -279,72 +262,80 @@ function Sidebar() {
     return (
       <aside className="sidebar">
         <nav className="sidebar-menu">
-          <NavLink
-            to="/"
-            className={({ isActive }) => `sidebar-item ${isActive ? "active" : ""}`}
-          >
-            <LayoutDashboard size={20} />
-            <span>Dashboard</span>
-          </NavLink>
-
-          <NavLink
-            to="/accounts/orders"
-            className={({ isActive }) =>
-              `sidebar-item ${isActive || location.pathname.startsWith("/accounts/orders") ? "active" : ""}`
-            }
-          >
-            <ShoppingCart size={20} />
-            <span>Orders</span>
-          </NavLink>
-
-          <div className="sidebar-accordion">
-            <div
-              className={`sidebar-item ${isInvoiceRoute ? "active" : ""}`}
-              onClick={() => setIsInvoiceMenuOpen(!isInvoiceMenuOpen)}
-              style={{ cursor: "pointer" }}
+          {showDashboard && (
+            <NavLink
+              to="/"
+              className={({ isActive }) => `sidebar-item ${isActive ? "active" : ""}`}
             >
-              <ReceiptText size={20} />
-              <span>Invoice</span>
-              <div className="menu-toggle" style={{ marginLeft: "auto", display: "flex" }}>
-                {isInvoiceMenuOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+              <LayoutDashboard size={20} />
+              <span>Dashboard</span>
+            </NavLink>
+          )}
+
+          {showOrders && (
+            <NavLink
+              to="/accounts/orders"
+              className={({ isActive }) =>
+                `sidebar-item ${isActive || location.pathname.startsWith("/accounts/orders") ? "active" : ""}`
+              }
+            >
+              <ShoppingCart size={20} />
+              <span>Orders</span>
+            </NavLink>
+          )}
+
+          {showInvoices && (
+            <div className="sidebar-accordion">
+              <div
+                className={`sidebar-item ${isInvoiceRoute ? "active" : ""}`}
+                onClick={() => setIsInvoiceMenuOpen(!isInvoiceMenuOpen)}
+                style={{ cursor: "pointer" }}
+              >
+                <ReceiptText size={20} />
+                <span>Invoice</span>
+                <div className="menu-toggle" style={{ marginLeft: "auto", display: "flex" }}>
+                  {isInvoiceMenuOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                </div>
               </div>
+
+              {isInvoiceMenuOpen && (
+                <div className="sidebar-submenu">
+                  <NavLink
+                    to="/invoices"
+                    end
+                    className={({ isActive }) =>
+                      `sidebar-submenu-item ${isActive ? "active" : ""}`
+                    }
+                  >
+                    <span className="submenu-dot"></span>
+                    All Invoices
+                  </NavLink>
+
+                  <NavLink
+                    to="/invoices/create"
+                    className={({ isActive }) =>
+                      `sidebar-submenu-item ${isActive ? "active" : ""}`
+                    }
+                  >
+                    <span className="submenu-dot"></span>
+                    Create Invoice
+                  </NavLink>
+                </div>
+              )}
             </div>
+          )}
 
-            {isInvoiceMenuOpen && (
-              <div className="sidebar-submenu">
-                <NavLink
-                  to="/invoices"
-                  end
-                  className={({ isActive }) =>
-                    `sidebar-submenu-item ${isActive ? "active" : ""}`
-                  }
-                >
-                  <span className="submenu-dot"></span>
-                  All Invoices
-                </NavLink>
-
-                <NavLink
-                  to="/invoices/create"
-                  className={({ isActive }) =>
-                    `sidebar-submenu-item ${isActive ? "active" : ""}`
-                  }
-                >
-                  <span className="submenu-dot"></span>
-                  Create Invoice
-                </NavLink>
-              </div>
-            )}
-          </div>
-
-          <NavLink
-            to="/accounts/vendors"
-            className={({ isActive }) =>
-              `sidebar-item ${isActive || location.pathname.startsWith("/accounts/vendors") ? "active" : ""}`
-            }
-          >
-            <Building2 size={20} />
-            <span>Vendors</span>
-          </NavLink>
+          {showVendors && (
+            <NavLink
+              to="/accounts/vendors"
+              className={({ isActive }) =>
+                `sidebar-item ${isActive || location.pathname.startsWith("/accounts/vendors") ? "active" : ""}`
+              }
+            >
+              <Building2 size={20} />
+              <span>Vendors</span>
+            </NavLink>
+          )}
         </nav>
       </aside>
     );
