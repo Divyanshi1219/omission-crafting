@@ -37,6 +37,14 @@ function AppContent({ darkMode, setDarkMode }) {
     currentUser?.id === "coordinator" ||
     Boolean(currentUser?.role && currentUser.role.toLowerCase() === "coordinator") ||
     Boolean(currentUser?.department && currentUser.department.toLowerCase() === "coordinator");
+  const isProductionUser =
+    currentUser?.id === "production" ||
+    Boolean(currentUser?.role && currentUser?.role.toLowerCase().includes("production"));
+  const defaultTaskPath = isCoordinator
+    ? "/tasks/ready-to-pick"
+    : isProductionUser
+    ? "/tasks/logo-printing"
+    : "/tasks/verification";
 
   const { canAccessMenu, isSuperAdmin } = usePermissions();
   const canAccessInvoices = isSuperAdmin || canAccessMenu('invoices');
@@ -201,12 +209,12 @@ function AppContent({ darkMode, setDarkMode }) {
 
             <Route
               path="/tasks"
-              element={canAccessTasks ? <Navigate to="/tasks/all" replace /> : <Navigate to="/" replace />}
+              element={canAccessTasks ? <Navigate to={defaultTaskPath} replace /> : <Navigate to="/" replace />}
             />
 
             <Route
               path="/tasks/all"
-              element={canAccessTasks ? <Approvals /> : <Navigate to="/" replace />}
+              element={canAccessTasks ? <Navigate to={defaultTaskPath} replace /> : <Navigate to="/" replace />}
             />
 
             <Route
@@ -225,7 +233,7 @@ function AppContent({ darkMode, setDarkMode }) {
                 canAccessApprovals ? (
                   <LeadApprovals />
                 ) : canAccessTasks ? (
-                  <Navigate to="/tasks/all" replace />
+                  <Navigate to={defaultTaskPath} replace />
                 ) : (
                   <Navigate to="/" replace />
                 )

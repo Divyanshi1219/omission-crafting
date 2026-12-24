@@ -118,7 +118,7 @@ export default function DeliveryDashboard({ leads = [] }) {
             orderNo: l.orderId || l.orderNo || l.leadNo || `ORD-${l._id?.slice(-4) || idx + 1}`,
             clientName: l.clientName || l.customerName || l.companyName || "Client Order",
             city: l.city || l.companyAddress || "Local Transit",
-            address: l.companyAddress || "Standard Delivery Address",
+            address: l.completeDeliveryPendingData?.deliveryAddress || l.companyAddress || "Standard Delivery Address",
             items: Array.isArray(l.items) && l.items.length > 0 
               ? `${l.items.length} items (${l.totalQuantity || l.quantity || 0} pcs)` 
               : `${l.totalQuantity || l.quantity || 100} pcs garments`,

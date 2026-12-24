@@ -6,6 +6,16 @@ const stockReservationSchema = new mongoose.Schema({
     required: true,
     trim: true,
   },
+  orderItemKey: {
+    type: String,
+    default: "",
+    trim: true,
+  },
+  orderItemLabel: {
+    type: String,
+    default: "",
+    trim: true,
+  },
   clientName: {
     type: String,
     default: "",

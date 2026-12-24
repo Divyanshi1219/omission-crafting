@@ -32,7 +32,7 @@ function Sidebar() {
     Boolean(currentUser?.role && currentUser.role.toLowerCase().includes("stock"));
   const isProductionUser =
     currentUser?.id === "production" ||
-    Boolean(currentUser?.role && currentUser.role.toLowerCase().includes("production") && !currentUser.role.toLowerCase().includes("lead manager"));
+    Boolean(currentUser?.role && currentUser.role.toLowerCase().includes("production"));
   const { canAccessMenu, isSuperAdmin, isAccountsUser } = usePermissions();
   const showDashboard = isSuperAdmin || canAccessMenu('dashboard');
   const showEmployees = isSuperAdmin || canAccessMenu('employees');
@@ -250,9 +250,10 @@ function Sidebar() {
   const embroiderySampleItems = [
     { name: 'All', path: '/order/embroidery/sample/all' },
     { name: 'Review', path: '/order/embroidery/sample/order' },
+    { name: 'Pending Dispatch', path: '/order/embroidery/sample/pending-dispatch' },
     { name: 'Stock Dispatch', path: '/order/embroidery/sample/stock-dispatch' },
     { name: 'Vendor Received', path: '/order/embroidery/sample/vendor-received' },
-    { name: 'Vendor Dispatch at Staging Room', path: '/order/embroidery/sample/vendor-dispatch-at-staging-room' },
+    { name: 'Received at Staging Room', path: '/order/embroidery/sample/received-at-staging-room' },
     { name: 'Ready to Deliver', path: '/order/embroidery/sample/delivery-pending' },
     { name: 'Delivered', path: '/order/embroidery/sample/delivered' },
     { name: 'Customer Support', path: '/order/embroidery/sample/customer-support' },
@@ -691,22 +692,6 @@ function Sidebar() {
 
             {isTaskMenuOpen && (
               <div className="sidebar-submenu">
-                {!isCoordinator && (
-                  <NavLink
-                    to="/tasks/all"
-                    className={({ isActive }) =>
-                      `sidebar-submenu-item ${
-                        isActive || location.pathname === "/tasks"
-                          ? "active"
-                          : ""
-                      }`
-                    }
-                  >
-                    <span className="submenu-dot"></span>
-                    ALL
-                  </NavLink>
-                )}
-
                 {/* Stock Room & Coordinator Submenus */}
                 {(isStockUser || isAdmin || isCoordinator) && (
                   <>

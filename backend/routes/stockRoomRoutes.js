@@ -679,6 +679,8 @@ router.post("/reserve", async (req, res) => {
       stockId,
       size,
       orderId,
+      orderItemKey,
+      orderItemLabel,
       clientName,
       quantity,
       notes,
@@ -688,6 +690,8 @@ router.post("/reserve", async (req, res) => {
     const cleanStockId = String(stockId || "").trim();
     const cleanSize = String(size || "").trim().toUpperCase();
     const cleanOrderId = String(orderId || "").trim();
+    const cleanItemKey = String(orderItemKey || "").trim();
+    const cleanItemLabel = String(orderItemLabel || "").trim();
 
     if (!cleanStockId || !cleanSize || !cleanOrderId) {
       return res.status(400).json({
@@ -723,9 +727,57 @@ router.post("/reserve", async (req, res) => {
     const trimmedNotes = String(notes || "").trim() || `Reserved ${qtyNum} pcs for ${cleanOrderId}`;
     const trimmedClient = String(clientName || "").trim();
     const now = new Date();
+    const orderIdRegex = new RegExp(
+      `^${cleanOrderId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+      "i"
+    );
+
+    const duplicateMatchQuery = cleanItemKey
+      ? {
+          reservations: {
+            $elemMatch: {
+              orderId: orderIdRegex,
+              orderItemKey: cleanItemKey,
+              status: "Active",
+            },
+          },
+        }
+      : {
+          _id: cleanStockId,
+          reservations: {
+            $elemMatch: {
+              orderId: orderIdRegex,
+              size: cleanSize,
+              status: "Active",
+            },
+          },
+        };
+
+    const buildDuplicateMessage = (doc) => {
+      const existingRes = (doc?.reservations || []).find((r) => {
+        if (r.status !== "Active") return false;
+        if (!orderIdRegex.test(String(r.orderId || ""))) return false;
+        if (cleanItemKey) return String(r.orderItemKey || "") === cleanItemKey;
+        return String(r.size || "").toUpperCase() === cleanSize;
+      });
+      return existingRes
+        ? `This item already has an active reservation of ${existingRes.quantity} pcs (${doc.product} • ${doc.colour}, Size ${existingRes.size}). Release the existing reservation first before creating a new one.`
+        : "This item already has an active reservation. Release the existing reservation first before creating a new one.";
+    };
+
+    const existingActiveDoc = await GarmentStock.findOne(duplicateMatchQuery).lean();
+    if (existingActiveDoc) {
+      return res.status(400).json({
+        success: false,
+        code: "DUPLICATE_ITEM_RESERVATION",
+        message: buildDuplicateMessage(existingActiveDoc),
+      });
+    }
 
     const reservation = {
       orderId: cleanOrderId,
+      orderItemKey: cleanItemKey,
+      orderItemLabel: cleanItemLabel,
       clientName: trimmedClient,
       size: cleanSize,
       quantity: qtyNum,
@@ -749,10 +801,17 @@ router.post("/reserve", async (req, res) => {
       createdAt: now,
     };
 
-    // Atomic check-and-reserve so concurrent requests cannot over-reserve available stock
+    // Atomic check-and-reserve so concurrent requests cannot duplicate or over-reserve available stock
     const updatedStock = await GarmentStock.findOneAndUpdate(
       {
         _id: cleanStockId,
+        reservations: {
+          $not: {
+            $elemMatch: cleanItemKey
+              ? { orderId: orderIdRegex, orderItemKey: cleanItemKey, status: "Active" }
+              : { orderId: orderIdRegex, size: cleanSize, status: "Active" },
+          },
+        },
         $expr: {
           $gte: [
             {
@@ -794,6 +853,14 @@ router.post("/reserve", async (req, res) => {
     );
 
     if (!updatedStock) {
+      const dupCheck = await GarmentStock.findOne(duplicateMatchQuery).lean();
+      if (dupCheck) {
+        return res.status(400).json({
+          success: false,
+          code: "DUPLICATE_ITEM_RESERVATION",
+          message: buildDuplicateMessage(dupCheck),
+        });
+      }
       const existing = await GarmentStock.findById(cleanStockId);
       if (!existing) {
         return res.status(404).json({ success: false, message: "Garment stock not found." });
@@ -947,6 +1014,8 @@ router.get("/reservations/order/:orderId", async (req, res) => {
             reservationId: r._id,
             stockId: st._id,
             orderId: r.orderId,
+            orderItemKey: r.orderItemKey || "",
+            orderItemLabel: r.orderItemLabel || "",
             product: st.product,
             colour: st.colour,
             cut: st.cut,

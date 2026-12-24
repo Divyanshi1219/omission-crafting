@@ -4,12 +4,148 @@ const router = express.Router();
 const Lead = require("../models/Lead");
 const { applyPaymentToLeadDoc, syncInvoicesFromLead } = require("../utils/paymentSync");
 
-// Lightweight in-memory cache for fast dashboard & list queries (invalidated on any write)
+// Lightweight in-memory cache for fast dashboard & list queries (kept fresh via in-place upserts)
 const leadsCache = new Map();
-const CACHE_TTL_MS = 6000; // 6 seconds
+const inFlightLeadsQueries = new Map();
+const CACHE_TTL_MS = 120000; // 2 minutes (kept up to date in-place on writes)
+
+const LIST_PROJECTION = {
+  attachment: 0,
+  logoDesign: 0,
+  digitalDesign: 0,
+  logoDesignFiles: 0,
+  digitalDesignFiles: 0,
+  activityLogs: 0,
+  "stockTaskData.readyToPickAttachments": 0,
+  "stockTaskData.sampleReadyToPickAttachments": 0,
+  "stockTaskData.partialReadyToPickAttachments": 0,
+  "stockTaskData.completeReadyToPickAttachments": 0,
+  "stockTaskData.stageAttachments": 0,
+  "stockTaskData.stagingAttachments": 0,
+  "stockHandoverData.stageAttachments": 0,
+  "stockHandoverData.verificationToStaging.readyToPickAttachments": 0,
+  "stockHandoverData.stagingToPrinting.attachments": 0,
+  "productionTaskData.stageAttachments": 0,
+  "productionTaskData.attachments": 0,
+  "productionHandoverData.stageAttachments": 0,
+  "productionHandoverData.readyToPickAttachments": 0,
+  "sampleReadyToPickData.attachments": 0,
+  "sampleReadyToPickData.readyToPickAttachments": 0,
+  "printingStageData.attachments": 0,
+  "sampleReadyToPickUpData.attachments": 0,
+  "sampleStagingGroundData.attachments": 0,
+  "sampleStagingGroundData.stagingAttachments": 0,
+  "customerApprovalData.attachments": 0,
+  "customerApprovalData.stagingAttachments": 0,
+  "partialData.attachments": 0,
+  "partialPrintingData.attachments": 0,
+  "partialQualityCheckData.attachments": 0,
+  "partialPackagingData.attachments": 0,
+  "partialReadyToPickUpData.attachments": 0,
+  "partialStagingRoomData.attachments": 0,
+  "completeData.attachments": 0,
+  "completePrintingData.attachments": 0,
+  "completeQualityCheckData.attachments": 0,
+  "completePackagingData.attachments": 0,
+  "completeReadyToPickUpData.attachments": 0,
+  "completeStagingRoomData.attachments": 0,
+  "embroideryPendingDispatchData.attachments": 0,
+  "embroideryStockDispatchData.attachments": 0,
+  "embroideryVendorReceivedData.attachments": 0,
+  "embroideryVendorDispatchData.attachments": 0,
+};
+
+const stripNestedAttachments = (obj, keys) => {
+  if (!obj || typeof obj !== "object") return obj;
+  const copy = { ...obj };
+  for (const k of keys) delete copy[k];
+  return copy;
+};
+
+const stripHeavyListFields = (doc) => {
+  if (!doc) return doc;
+  const o = typeof doc.toObject === "function" ? doc.toObject() : { ...doc };
+  delete o.attachment;
+  delete o.logoDesign;
+  delete o.digitalDesign;
+  delete o.logoDesignFiles;
+  delete o.digitalDesignFiles;
+  delete o.activityLogs;
+  if (o.stockTaskData) {
+    o.stockTaskData = stripNestedAttachments(o.stockTaskData, [
+      "readyToPickAttachments",
+      "sampleReadyToPickAttachments",
+      "partialReadyToPickAttachments",
+      "completeReadyToPickAttachments",
+      "stageAttachments",
+      "stagingAttachments",
+    ]);
+  }
+  if (o.stockHandoverData) {
+    o.stockHandoverData = stripNestedAttachments(o.stockHandoverData, ["stageAttachments"]);
+    if (o.stockHandoverData.verificationToStaging) {
+      o.stockHandoverData.verificationToStaging = stripNestedAttachments(
+        o.stockHandoverData.verificationToStaging,
+        ["readyToPickAttachments"]
+      );
+    }
+    if (o.stockHandoverData.stagingToPrinting) {
+      o.stockHandoverData.stagingToPrinting = stripNestedAttachments(
+        o.stockHandoverData.stagingToPrinting,
+        ["attachments"]
+      );
+    }
+  }
+  if (o.productionTaskData) {
+    o.productionTaskData = stripNestedAttachments(o.productionTaskData, ["stageAttachments", "attachments"]);
+  }
+  if (o.productionHandoverData) {
+    o.productionHandoverData = stripNestedAttachments(o.productionHandoverData, ["stageAttachments", "readyToPickAttachments"]);
+  }
+  if (o.sampleReadyToPickData) {
+    o.sampleReadyToPickData = stripNestedAttachments(o.sampleReadyToPickData, ["attachments", "readyToPickAttachments"]);
+  }
+  if (o.printingStageData) o.printingStageData = stripNestedAttachments(o.printingStageData, ["attachments"]);
+  if (o.sampleReadyToPickUpData) o.sampleReadyToPickUpData = stripNestedAttachments(o.sampleReadyToPickUpData, ["attachments"]);
+  if (o.sampleStagingGroundData) o.sampleStagingGroundData = stripNestedAttachments(o.sampleStagingGroundData, ["attachments", "stagingAttachments"]);
+  if (o.customerApprovalData) o.customerApprovalData = stripNestedAttachments(o.customerApprovalData, ["attachments", "stagingAttachments"]);
+  for (const field of [
+    "partialData", "partialPrintingData", "partialQualityCheckData", "partialPackagingData",
+    "partialReadyToPickUpData", "partialStagingRoomData",
+    "completeData", "completePrintingData", "completeQualityCheckData", "completePackagingData",
+    "completeReadyToPickUpData", "completeStagingRoomData",
+    "embroideryPendingDispatchData", "embroideryStockDispatchData",
+    "embroideryVendorReceivedData", "embroideryVendorDispatchData",
+  ]) {
+    if (o[field]) o[field] = stripNestedAttachments(o[field], ["attachments"]);
+  }
+  return o;
+};
 
 const clearLeadsCache = () => {
   leadsCache.clear();
+};
+
+const upsertLeadInCache = (savedDoc) => {
+  if (!savedDoc || !savedDoc._id) return;
+  const slim = stripHeavyListFields(savedDoc);
+  const idStr = String(slim._id);
+  const now = Date.now();
+  for (const [key, entry] of leadsCache.entries()) {
+    if (key === "/api/leads" || key === "/api/leads?") {
+      const list = Array.isArray(entry?.data?.data) ? entry.data.data : [];
+      const idx = list.findIndex((item) => String(item._id) === idStr);
+      const nextList = idx >= 0
+        ? list.map((item, i) => (i === idx ? slim : item))
+        : [slim, ...list];
+      leadsCache.set(key, {
+        timestamp: now,
+        data: { success: true, count: nextList.length, data: nextList },
+      });
+    } else {
+      leadsCache.delete(key);
+    }
+  }
 };
 
 const mergeStageAttachments = (existingObj, incomingObj) => {
@@ -29,9 +165,9 @@ const mergeStageAttachments = (existingObj, incomingObj) => {
   };
 };
 
-// Automatically bust cache whenever any write/update/delete operation is performed
+// Clear cache on deletes only; creates/updates patch the warm cache in-place via upsertLeadInCache
 router.use((req, res, next) => {
-  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+  if (req.method === "DELETE") {
     clearLeadsCache();
   }
   next();
@@ -103,186 +239,172 @@ router.get("/", async (req, res) => {
     if (req.query.employeeName) {
       filter.employeeName = new RegExp(`^${req.query.employeeName.trim()}$`, "i");
     }
-    // Exclude heavy base64 file payloads from list queries unless explicitly requested (?includeFiles=true).
-    // Detail view (GET /:id) and file download endpoints return the full base64 data on demand.
+    // Exclude heavy base64 file payloads and activityLogs from list queries unless explicitly requested (?includeFiles=true).
+    // Detail view (GET /:id) and file download endpoints return the full payload on demand.
     const includesAttachment = req.query.includeFiles === "true";
-    const leads = await Lead.find(
-      filter,
-      includesAttachment
-        ? undefined
-        : {
-            attachment: 0,
-            logoDesign: 0,
-            digitalDesign: 0,
-            logoDesignFiles: 0,
-            digitalDesignFiles: 0,
-            "stockTaskData.readyToPickAttachments": 0,
-            "stockTaskData.sampleReadyToPickAttachments": 0,
-            "stockTaskData.partialReadyToPickAttachments": 0,
-            "stockTaskData.completeReadyToPickAttachments": 0,
-            "printingStageData.attachments": 0,
-            "sampleReadyToPickUpData.attachments": 0,
-            "sampleStagingGroundData.attachments": 0,
-            "sampleStagingGroundData.stagingAttachments": 0,
-            "customerApprovalData.attachments": 0,
-            "customerApprovalData.stagingAttachments": 0,
-            "partialPrintingData.attachments": 0,
-            "partialQualityCheckData.attachments": 0,
-            "partialPackagingData.attachments": 0,
-            "completePrintingData.attachments": 0,
-            "completeQualityCheckData.attachments": 0,
-            "completePackagingData.attachments": 0,
-            "embroideryStockDispatchData.attachments": 0,
-            "embroideryVendorReceivedData.attachments": 0,
-            "embroideryVendorDispatchData.attachments": 0,
+
+    const runQuery = async () => {
+      const leads = await Lead.find(
+        filter,
+        includesAttachment ? undefined : LIST_PROJECTION
+      )
+        .sort({ updatedAt: -1, createdAt: -1 })
+        .allowDiskUse(true)
+        .lean();
+
+      // Clean up contaminated approvals and ensure starting stage (batched in bulkWrite)
+      const bulkOps = [];
+      for (const l of leads) {
+        let needsUpdate = false;
+        const updates = {};
+
+        // Ensure Stage IDs (sampleId, partialId, completeId, currentStageId)
+        if (l.orderId || l.query === "order" || l.orderStage) {
+          const rawNum = (l.orderId || l._id.toString().slice(-5)).replace(/^ORD-?/i, "");
+          if (!l.sampleId) {
+            l.sampleId = `SMP-${rawNum}`;
+            updates.sampleId = l.sampleId;
+            needsUpdate = true;
           }
-    )
-      .sort({ updatedAt: -1, createdAt: -1 })
-      .allowDiskUse(true)
-      .lean();
+          if (!l.partialId) {
+            l.partialId = `PRT-${rawNum}`;
+            updates.partialId = l.partialId;
+            needsUpdate = true;
+          }
+          if (!l.completeId) {
+            l.completeId = `CMP-${rawNum}`;
+            updates.completeId = l.completeId;
+            needsUpdate = true;
+          }
+          const expectedStageId =
+            (l.orderStage === "complete")
+              ? l.completeId
+              : (l.orderStage === "partial")
+              ? l.partialId
+              : l.sampleId;
+          if (l.currentStageId !== expectedStageId) {
+            l.currentStageId = expectedStageId;
+            updates.currentStageId = expectedStageId;
+            needsUpdate = true;
+          }
+        }
 
-    // Clean up contaminated approvals and ensure starting stage (batched in bulkWrite)
-    const bulkOps = [];
-    for (const l of leads) {
-      let needsUpdate = false;
-      const updates = {};
-
-      // Ensure Stage IDs (sampleId, partialId, completeId, currentStageId)
-      if (l.orderId || l.query === "order" || l.orderStage) {
-        const rawNum = (l.orderId || l._id.toString().slice(-5)).replace(/^ORD-?/i, "");
-        if (!l.sampleId) {
-          l.sampleId = `SMP-${rawNum}`;
-          updates.sampleId = l.sampleId;
+        if (
+          l.productionApproval &&
+          (l.productionApproval.note === "Approved by Lead Manager" ||
+            l.productionApproval.author === "Sarah Jenkins")
+        ) {
+          l.productionApproval = { status: "Pending", note: "", author: "Marcus Vance", updatedAt: null };
+          updates.productionApproval = l.productionApproval;
           needsUpdate = true;
         }
-        if (!l.partialId) {
-          l.partialId = `PRT-${rawNum}`;
-          updates.partialId = l.partialId;
+
+        if (
+          l.stockApproval &&
+          (l.stockApproval.note === "Approved by Lead Manager" ||
+            l.stockApproval.author === "Sarah Jenkins")
+        ) {
+          l.stockApproval = { status: "Pending", note: "", author: "Elena Rostova", updatedAt: null };
+          updates.stockApproval = l.stockApproval;
           needsUpdate = true;
         }
-        if (!l.completeId) {
-          l.completeId = `CMP-${rawNum}`;
-          updates.completeId = l.completeId;
-          needsUpdate = true;
-        }
-        const expectedStageId =
-          (l.orderStage === "complete")
-            ? l.completeId
-            : (l.orderStage === "partial")
-            ? l.partialId
-            : l.sampleId;
-        if (l.currentStageId !== expectedStageId) {
-          l.currentStageId = expectedStageId;
-          updates.currentStageId = expectedStageId;
-          needsUpdate = true;
-        }
-      }
 
-      if (
-        l.productionApproval &&
-        (l.productionApproval.note === "Approved by Lead Manager" ||
-          l.productionApproval.author === "Sarah Jenkins")
-      ) {
-        l.productionApproval = { status: "Pending", note: "", author: "Marcus Vance", updatedAt: null };
-        updates.productionApproval = l.productionApproval;
-        needsUpdate = true;
-      }
+        const isLeadApproved =
+          l.leadApproval?.status === "Approved" ||
+          l.subStage === "dtf-pending" ||
+          l.orderStage === "partial" ||
+          l.orderStage === "complete";
 
-      if (
-        l.stockApproval &&
-        (l.stockApproval.note === "Approved by Lead Manager" ||
-          l.stockApproval.author === "Sarah Jenkins")
-      ) {
-        l.stockApproval = { status: "Pending", note: "", author: "Elena Rostova", updatedAt: null };
-        updates.stockApproval = l.stockApproval;
-        needsUpdate = true;
-      }
-
-      const isLeadApproved =
-        l.leadApproval?.status === "Approved" ||
-        l.subStage === "dtf-pending" ||
-        l.orderStage === "partial" ||
-        l.orderStage === "complete";
-
-      if (isLeadApproved) {
-        if (!l.stockTaskStage) {
-          l.stockTaskStage = "verification";
-          updates.stockTaskStage = "verification";
-          needsUpdate = true;
-        }
-        if (!isEmbroidery(l)) {
-          // If printingSubmitted is true, but cutting not completed: stage is logo_cutting
-          if (l.productionTaskData?.printingSubmitted === true && l.productionTaskStage !== "completed") {
-            if (l.productionTaskStage !== "logo_cutting") {
-              l.productionTaskStage = "logo_cutting";
-              updates.productionTaskStage = "logo_cutting";
+        if (isLeadApproved) {
+          if (!l.stockTaskStage) {
+            l.stockTaskStage = "verification";
+            updates.stockTaskStage = "verification";
+            needsUpdate = true;
+          }
+          if (!isEmbroidery(l)) {
+            if (l.productionTaskData?.printingSubmitted === true && l.productionTaskStage !== "completed") {
+              if (l.productionTaskStage !== "logo_cutting") {
+                l.productionTaskStage = "logo_cutting";
+                updates.productionTaskStage = "logo_cutting";
+                needsUpdate = true;
+              }
+              if (l.productionApproval?.status !== "Pending") {
+                l.productionApproval = { status: "Pending", note: "", author: "Marcus Vance", updatedAt: new Date() };
+                updates.productionApproval = l.productionApproval;
+                needsUpdate = true;
+              }
+            } else if (l.productionTaskStage !== "completed" && !l.productionTaskData?.printingSubmitted) {
+              if (l.productionTaskStage !== "logo_printing") {
+                l.productionTaskStage = "logo_printing";
+                updates.productionTaskStage = "logo_printing";
+                needsUpdate = true;
+              }
+              if (l.productionApproval?.status !== "Pending") {
+                l.productionApproval = { status: "Pending", note: "", author: "Marcus Vance", updatedAt: null };
+                updates.productionApproval = l.productionApproval;
+                needsUpdate = true;
+              }
+            }
+          } else {
+            if (
+              l.stockTaskStage === "completed" &&
+              l.stockApproval?.status === "Approved" &&
+              String(l.subStage || "").toLowerCase().trim() === "printing"
+            ) {
+              l.subStage = "stock-dispatch";
+              updates.subStage = "stock-dispatch";
               needsUpdate = true;
             }
-            if (l.productionApproval?.status !== "Pending") {
-              l.productionApproval = { status: "Pending", note: "", author: "Marcus Vance", updatedAt: new Date() };
-              updates.productionApproval = l.productionApproval;
-              needsUpdate = true;
-            }
-          } else if (l.productionTaskStage !== "completed" && !l.productionTaskData?.printingSubmitted) {
-            if (l.productionTaskStage !== "logo_printing") {
-              l.productionTaskStage = "logo_printing";
-              updates.productionTaskStage = "logo_printing";
-              needsUpdate = true;
-            }
-            if (l.productionApproval?.status !== "Pending") {
-              l.productionApproval = { status: "Pending", note: "", author: "Marcus Vance", updatedAt: null };
+            if (l.productionApproval?.status === "Pending") {
+              l.productionApproval = {
+                status: "Not Applicable",
+                note: "Not required for Embroidery",
+                author: "N/A",
+                updatedAt: new Date(),
+              };
               updates.productionApproval = l.productionApproval;
               needsUpdate = true;
             }
           }
-        } else {
-          if (
-            l.stockTaskStage === "completed" &&
-            l.stockApproval?.status === "Approved" &&
-            String(l.subStage || "").toLowerCase().trim() === "printing"
-          ) {
-            l.subStage = "stock-dispatch";
-            updates.subStage = "stock-dispatch";
-            needsUpdate = true;
-          }
-          if (l.productionApproval?.status === "Pending") {
-            l.productionApproval = {
-              status: "Not Applicable",
-              note: "Not required for Embroidery",
-              author: "N/A",
-              updatedAt: new Date(),
-            };
-            updates.productionApproval = l.productionApproval;
-            needsUpdate = true;
-          }
+        }
+
+        if (!l.taskId && (l.query === "order" || l.orderId || l.orderStage)) {
+          const derivedTaskId = l.orderId
+            ? `TSK-${l.orderId.replace(/^ORD-?/i, "")}`
+            : `TSK-${String(l._id).slice(-5).toUpperCase()}`;
+          l.taskId = derivedTaskId;
+          updates.taskId = derivedTaskId;
+          needsUpdate = true;
+        }
+
+        if (needsUpdate) {
+          bulkOps.push({
+            updateOne: {
+              filter: { _id: l._id },
+              update: { $set: updates },
+            },
+          });
         }
       }
 
-      if (!l.taskId && (l.query === "order" || l.orderId || l.orderStage)) {
-        const derivedTaskId = l.orderId
-          ? `TSK-${l.orderId.replace(/^ORD-?/i, "")}`
-          : `TSK-${String(l._id).slice(-5).toUpperCase()}`;
-        l.taskId = derivedTaskId;
-        updates.taskId = derivedTaskId;
-        needsUpdate = true;
+      if (bulkOps.length > 0) {
+        Lead.bulkWrite(bulkOps).catch((err) => console.error("Background bulkWrite error:", err));
       }
 
-      if (needsUpdate) {
-        bulkOps.push({
-          updateOne: {
-            filter: { _id: l._id },
-            update: { $set: updates },
-          },
-        });
-      }
+      const payload = { success: true, count: leads.length, data: leads };
+      leadsCache.set(cacheKey, { timestamp: Date.now(), data: payload });
+      return payload;
+    };
+
+    let responsePayload;
+    if (!bypassCache && inFlightLeadsQueries.has(cacheKey)) {
+      responsePayload = await inFlightLeadsQueries.get(cacheKey);
+    } else {
+      const promise = runQuery().finally(() => inFlightLeadsQueries.delete(cacheKey));
+      inFlightLeadsQueries.set(cacheKey, promise);
+      responsePayload = await promise;
     }
 
-    if (bulkOps.length > 0) {
-      Lead.bulkWrite(bulkOps).catch((err) => console.error("Background bulkWrite error:", err));
-    }
-
-    const responsePayload = { success: true, count: leads.length, data: leads };
-    leadsCache.set(cacheKey, { timestamp: Date.now(), data: responsePayload });
     res.json(responsePayload);
   } catch (error) {
     console.error("Error fetching leads:", error);
@@ -348,9 +470,11 @@ const formatSubStageLabel = (s) => {
   if (str === "quality-check") return "Quality Check";
   if (str === "payment-confirmation") return "Payment Confirmation";
   if (str === "delivery-pending") return "Ready to Deliver";
+  if (str === "pending-dispatch") return "Pending Dispatch";
   if (str === "stock-dispatch") return "Stock Dispatch";
   if (str === "vendor-received") return "Vendor Received";
-  if (str === "vendor-dispatch-at-staging-room" || str === "vendor-dispatch") return "Vendor Dispatch at Staging Room";
+  if (str === "received-at-staging-room") return "Received at Staging Room";
+  if (str === "vendor-dispatch-at-staging-room" || str === "vendor-dispatch") return "Received at Staging Room";
   if (str === "customer-support") return "Customer Support";
   if (str === "completed-orders") return "Completed Orders";
   if (str === "logo-printing") return "Logo Printing";
@@ -943,6 +1067,7 @@ router.post("/", async (req, res) => {
         }
       }
 
+      upsertLeadInCache(updated);
       return res.json({ success: true, message: "Lead updated successfully", data: updated });
     }
 
@@ -1041,6 +1166,7 @@ router.post("/", async (req, res) => {
     deduplicateAndSanitizeAttachments(leadData);
     const newLead = new Lead(leadData);
     const saved = await newLead.save();
+    upsertLeadInCache(saved);
     res.status(201).json({ success: true, message: "Lead created successfully", data: saved });
   } catch (error) {
     console.error("Error creating/updating lead:", error);
@@ -1082,6 +1208,7 @@ router.put("/:id", async (req, res) => {
       new: true,
       runValidators: true,
     });
+    upsertLeadInCache(updated);
     res.json({ success: true, message: "Lead updated successfully", data: updated });
   } catch (error) {
     console.error("Error updating lead:", error);
@@ -1344,6 +1471,7 @@ router.patch("/:id/approval", async (req, res) => {
       );
     }
 
+    upsertLeadInCache(lead);
     res.json({
       success: true,
       message: `Order ${status.toLowerCase()} successfully`,
@@ -1433,13 +1561,8 @@ router.patch("/:id/stock-task", async (req, res) => {
         const isEmb = isEmbroidery(lead);
         const normStage = (lead.orderStage || "sample").toLowerCase().trim();
         const isSampleOrPartialOrder = normStage === "sample" || normStage === "partial";
-        // For Sample & Partial DTF, Stock Staging approval sends the order to Coordinator ("From Staging Room to Printing")
-        if (isEmb) {
-          lead.approvalStatus = "Approved";
-          if (!lead.orderStage) lead.orderStage = "sample";
-          lead.subStage = "stock-dispatch";
-          movedToStockDispatch = true;
-        } else if (isSampleOrPartialOrder) {
+        // For Sample & Partial DTF, and Embroidery, Stock Staging approval sends the order to Coordinator ("From Staging Room to Printing Room / Pending Dispatch")
+        if (isEmb || isSampleOrPartialOrder) {
           lead.stockHandoverComplete = false;
         } else if (lead.productionApproval?.status === "Approved") {
           lead.approvalStatus = "Approved";
@@ -1548,7 +1671,7 @@ router.patch("/:id/stock-task", async (req, res) => {
           : action === "submit"
           ? stage === "staging_room"
             ? isEmb
-              ? `Stock Room Embroidery Staging Room completed and Task 1 Clearance approved by ${actorName}. Application moved to ${formatStageLabel(lead.orderStage || "sample")} → Stock Dispatch.`
+              ? `Stock Room Embroidery Staging Room submitted and Task 1 Clearance approved by ${actorName}. Application moved to Coordinator (From Staging Room to Pending Dispatch).`
               : `Stock Room Staging Room submitted and Task 1 Clearance approved by ${actorName}.${movedToFromStock ? ` Both Stock & Production clearances completed — Application moved to ${formatStageLabel(lead.orderStage || "sample")} → From Stock for Coordinator handover.` : movedToPrinting ? ` Both Stock & Production clearances completed — Application moved to ${formatStageLabel(lead.orderStage || "sample")} → Printing.` : ""}`
             : `Stock Room ${stockStageLabel} completed by ${actorName}. Advanced to ${nextStockLabel}.`
           : `Stock Room referred back from ${stockStageLabel} by ${actorName}.`,
@@ -1575,6 +1698,7 @@ router.patch("/:id/stock-task", async (req, res) => {
       console.warn("Could not sync Task model on stage-transition:", e.message);
     }
 
+    upsertLeadInCache(lead);
     res.json({ success: true, data: lead });
   } catch (err) {
     console.error("Error in stock-task:", err);
@@ -1791,6 +1915,7 @@ router.patch("/:id/production-task", async (req, res) => {
       console.warn("Could not sync Task model on stage-transition:", e.message);
     }
 
+    upsertLeadInCache(lead);
     res.json({ success: true, data: lead });
   } catch (err) {
     console.error("Error in production-task:", err);
@@ -1942,15 +2067,24 @@ router.patch("/:id/stage-transition", async (req, res) => {
 
       // 4. Embroidery stage data mappings
       if (isEmbroidery(lead)) {
+        if (fromSubStage === "pending-dispatch" || toSubStage === "pending-dispatch") {
+          lead.embroideryPendingDispatchData = { ...(lead.embroideryPendingDispatchData || {}), ...stageData };
+          lead.markModified("embroideryPendingDispatchData");
+        }
         if (fromSubStage === "stock-dispatch" || toSubStage === "stock-dispatch") {
           lead.embroideryStockDispatchData = { ...(lead.embroideryStockDispatchData || {}), ...stageData };
           lead.markModified("embroideryStockDispatchData");
+          if (stageData?.modeOfDelivery) {
+            lead.modeOfDelivery = stageData.modeOfDelivery;
+          }
         }
         if (fromSubStage === "vendor-received" || toSubStage === "vendor-received") {
           lead.embroideryVendorReceivedData = { ...(lead.embroideryVendorReceivedData || {}), ...stageData };
           lead.markModified("embroideryVendorReceivedData");
         }
         if (
+          fromSubStage === "received-at-staging-room" ||
+          toSubStage === "received-at-staging-room" ||
           fromSubStage === "vendor-dispatch-at-staging-room" ||
           toSubStage === "vendor-dispatch-at-staging-room" ||
           fromSubStage === "vendor-dispatch" ||
@@ -2210,15 +2344,16 @@ router.patch("/:id/stage-transition", async (req, res) => {
       lead.markModified("completeCustomerSupportData");
     }
 
-    // Refer back from Embroidery Stock Dispatch -> resets Stock Room task back to Verification (first step)
-    if (action === "refer_back" && isEmbroidery(lead) && fromSubStage === "stock-dispatch") {
+    // Refer back from Embroidery Pending Dispatch -> returns to Coordinator ("From Staging Room to Pending Dispatch")
+    if (action === "refer_back" && isEmbroidery(lead) && fromSubStage === "pending-dispatch") {
       lead.orderStage = lead.orderStage || "sample";
       lead.subStage = "order";
       lead.approvalStatus = "Approved";
-      lead.stockTaskStage = "verification";
+      lead.stockHandoverComplete = false;
+      lead.stockTaskStage = "completed";
       lead.stockApproval = {
-        status: "Pending",
-        note: comment || "Embroidery Stock Dispatch referred back to Stock Verification",
+        status: "Approved",
+        note: comment || "Embroidery Pending Dispatch referred back to Coordinator",
         author: author || "Operator",
         updatedAt: new Date(),
       };
@@ -2357,6 +2492,7 @@ router.patch("/:id/stage-transition", async (req, res) => {
       console.warn("Could not sync Task model on stage-transition:", e.message);
     }
 
+    upsertLeadInCache(lead);
     res.json({ success: true, data: lead });
   } catch (err) {
     console.error("Error in stage-transition:", err);
@@ -2386,6 +2522,7 @@ router.patch("/:id/coordinator-handover", async (req, res) => {
     if (!Array.isArray(lead.approvalComments)) lead.approvalComments = [];
 
     let movedToPrinting = false;
+    let movedToPendingDispatch = false;
     let logActionTitle = "";
     let logStageLabel = `${activeStageLabel} → ${formatSubStageLabel(lead.subStage || "dtf-pending")}`;
     let logDetails = "";
@@ -2463,8 +2600,14 @@ router.patch("/:id/coordinator-handover", async (req, res) => {
         lead.stockHandoverAt = new Date();
         lead.stockHandoverBy = actorName;
 
+        const isEmbOrder = isEmbroidery(lead);
         const isCompleteOrder = (lead.orderStage || "").toLowerCase().trim() === "complete";
-        if (lead.productionHandoverComplete === true || isCompleteOrder) {
+        if (isEmbOrder) {
+          lead.approvalStatus = "Approved";
+          if (!lead.orderStage) lead.orderStage = "sample";
+          lead.subStage = "pending-dispatch";
+          movedToPendingDispatch = true;
+        } else if (lead.productionHandoverComplete === true || isCompleteOrder) {
           if (isCompleteOrder) {
             lead.productionHandoverComplete = true;
           }
@@ -2474,17 +2617,31 @@ router.patch("/:id/coordinator-handover", async (req, res) => {
           movedToPrinting = true;
         }
 
-        logActionTitle = movedToPrinting
+        logActionTitle = movedToPendingDispatch
+          ? `Coordinator Handover: From Staging Room to Pending Dispatch (Moved to ${activeStageLabel} → Pending Dispatch)`
+          : movedToPrinting
           ? `Coordinator Handover: From Staging Room to Printing (Moved to ${activeStageLabel} → Printing)`
           : "Coordinator Handover: From Staging Room to Printing (Awaiting Logo Cutting Handover)";
-        logStageLabel = movedToPrinting ? `${activeStageLabel} → Printing` : "Awaiting Production Logo Handover";
-        logDetails = movedToPrinting
+        logStageLabel = movedToPendingDispatch
+          ? `${activeStageLabel} → Pending Dispatch`
+          : movedToPrinting
+          ? `${activeStageLabel} → Printing`
+          : "Awaiting Production Logo Handover";
+        logDetails = movedToPendingDispatch
+          ? `Coordinator (${actorName}) picked up Embroidery garments from Embroidery Staging Room and delivered to Pending Dispatch — order moved to ${activeStageLabel} → Pending Dispatch.`
+          : movedToPrinting
           ? (isCompleteOrder
             ? `Coordinator (${actorName}) delivered stock garments from Staging Room to Printing. Production Room skipped for Complete — order moved directly to ${activeStageLabel} → Printing.`
             : `Coordinator (${actorName}) delivered stock garments from Staging Room to Printing. Both Stock & Production handovers are complete — order moved to ${activeStageLabel} → Printing.`)
           : `Coordinator (${actorName}) delivered stock garments from Staging Room to Printing. Order will move to ${activeStageLabel} → Printing once Logo Cutting handover is also approved.`;
-        logChanges.push("From: Coordinator → From Staging Room to Printing");
-        logChanges.push(movedToPrinting ? `To: ${activeStageLabel} → Printing` : "Status: Stock Handover Complete (Waiting for Production Logo Handover)");
+        logChanges.push(isEmbOrder ? "From: Coordinator → From Staging Room to Pending Dispatch" : "From: Coordinator → From Staging Room to Printing");
+        logChanges.push(
+          movedToPendingDispatch
+            ? `To: ${activeStageLabel} → Pending Dispatch`
+            : movedToPrinting
+            ? `To: ${activeStageLabel} → Printing`
+            : "Status: Stock Handover Complete (Waiting for Production Logo Handover)"
+        );
       } else if (action === "refer_back") {
         lead.stockTaskStage = "staging_room";
         lead.stockApproval = {
@@ -2597,7 +2754,8 @@ router.patch("/:id/coordinator-handover", async (req, res) => {
       console.warn("Could not sync Task model on coordinator-handover:", e.message);
     }
 
-    res.json({ success: true, data: lead, movedToPrinting });
+    upsertLeadInCache(lead);
+    res.json({ success: true, data: lead, movedToPrinting, movedToPendingDispatch });
   } catch (err) {
     console.error("Error in coordinator-handover:", err);
     res.status(500).json({ success: false, message: err.message });
@@ -2628,7 +2786,7 @@ router.post("/:id/record-payment", async (req, res) => {
 
     const summary = applyPaymentToLeadDoc(lead, paymentEntry);
     await lead.save();
-    clearLeadsCache();
+    upsertLeadInCache(lead);
 
     await syncInvoicesFromLead(lead, {
       ...paymentEntry,
@@ -2692,7 +2850,7 @@ router.post("/:id/payment-status", async (req, res) => {
     });
 
     await lead.save();
-    clearLeadsCache();
+    upsertLeadInCache(lead);
 
     res.json({
       success: true,

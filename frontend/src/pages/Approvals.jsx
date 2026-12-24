@@ -125,7 +125,6 @@ export default function Approvals({ defaultTab = "all" }) {
     }
     if (isStockProfile) {
       return [
-        { key: "all", label: "ALL", path: "/tasks/all" },
         { key: "verification", label: "Verification", path: "/tasks/verification" },
         { key: "ready-to-pick", label: "From Stock", path: "/tasks/ready-to-pick" },
         { key: "staging-room", label: "Staging Room", path: "/tasks/staging-room" },
@@ -133,13 +132,11 @@ export default function Approvals({ defaultTab = "all" }) {
     }
     if (isProdProfile) {
       return [
-        { key: "all", label: "ALL", path: "/tasks/all" },
         { key: "logo-printing", label: "Logo Printing", path: "/tasks/logo-printing" },
         { key: "logo-cutting", label: "Logo Cutting", path: "/tasks/logo-cutting" },
       ];
     }
     return [
-      { key: "all", label: "ALL", path: "/tasks/all" },
       { key: "verification", label: "Verification", path: "/tasks/verification" },
       { key: "ready-to-pick", label: "From Stock", path: "/tasks/ready-to-pick" },
       { key: "staging-room", label: "Staging Room", path: "/tasks/staging-room" },
@@ -340,6 +337,44 @@ export default function Approvals({ defaultTab = "all" }) {
   const currentReserveAvail = useMemo(() => {
     return getAvailableStock(selectedReserveStockId, selectedReserveSize);
   }, [stocks, selectedReserveStockId, selectedReserveSize]);
+
+  const getOrderItemRowKey = (it, idx) => {
+    if (it && it.id !== undefined && it.id !== null && it.id !== "") return String(it.id);
+    if (it && it._id !== undefined && it._id !== null && it._id !== "") return String(it._id);
+    return `row-${idx}`;
+  };
+
+  const getOrderItemReservations = (it, idx) => {
+    if (!it || !selectedOrder) return [];
+    const currentOrdId = String(selectedOrder?.orderId || selectedOrder?.taskId || selectedOrder?._id || "").trim().toLowerCase();
+    const rowKey = getOrderItemRowKey(it, idx);
+    const itProd = String(it.item || it.enterItem || it.itemType || "").trim().toLowerCase();
+    const itCol = String(it.color || "").trim().toLowerCase();
+    const itSz = String(it.size || "M").trim().toUpperCase();
+
+    return (orderReservations || []).filter((r) => {
+      const rOrd = String(r.orderId || "").trim().toLowerCase();
+      if (currentOrdId && rOrd && rOrd !== currentOrdId) return false;
+      const rItemKey = String(r.orderItemKey || "").trim();
+      if (rItemKey) {
+        return rItemKey === rowKey;
+      }
+      const rProd = String(r.product || "").trim().toLowerCase();
+      const rCol = String(r.colour || "").trim().toLowerCase();
+      const rSz = String(r.size || "").trim().toUpperCase();
+      return (
+        (rProd.includes(itProd) || itProd.includes(rProd)) &&
+        (!itCol || !rCol || rCol.includes(itCol) || itCol.includes(rCol)) &&
+        rSz === itSz
+      );
+    });
+  };
+
+  const activeReserveItemReservation = useMemo(() => {
+    if (!clickedReserveItem || !selectedOrder) return null;
+    const matches = getOrderItemReservations(clickedReserveItem, clickedReserveItem.rowIndex ?? 0);
+    return matches[0] || null;
+  }, [clickedReserveItem, orderReservations, selectedOrder]);
 
   const latestReservationOrderRef = useRef("");
 
@@ -710,9 +745,9 @@ export default function Approvals({ defaultTab = "all" }) {
 
     if (resolvedRoute === "staging-to-printing") {
       pickFrom = isEmb ? "Embroidery Staging Room" : "Stock Staging Room";
-      deliverTo = isEmb ? "Embroidery Printing Floor" : "Production Printing Floor";
-      cardTitle = "From Stock (Staging Room to Printing)";
-      submitButtonText = "Deliver to Printing Floor";
+      deliverTo = isEmb ? "Pending Dispatch" : "Production Printing Floor";
+      cardTitle = isEmb ? "From Stock (Staging Room to Pending Dispatch)" : "From Stock (Staging Room to Printing)";
+      submitButtonText = isEmb ? "Deliver to Pending Dispatch" : "Deliver to Printing Floor";
     } else if (resolvedRoute === "logo-cutting-to-printing") {
       pickFrom = "Production (Logo Cutting Line)";
       deliverTo = "Production Printing Floor";
@@ -1112,18 +1147,33 @@ export default function Approvals({ defaultTab = "all" }) {
     }
   };
 
-  const handleOpenReserveModal = async (item = null) => {
+  const handleOpenReserveModal = async (item = null, rowIdx = 0) => {
     if (!selectedOrder) return;
     reserveUserTouchedRef.current = false;
     setReserveError("");
-    setClickedReserveItem(item);
+    const enrichedItem = item
+      ? {
+          ...item,
+          orderItemKey: getOrderItemRowKey(item, rowIdx),
+          orderItemLabel: [
+            item.item || item.enterItem || item.itemType || "Apparel",
+            item.fabric && item.fabric !== "-" ? item.fabric : "",
+            item.color && item.color !== "-" ? item.color : "",
+            item.size ? `Size ${item.size}` : "",
+          ]
+            .filter(Boolean)
+            .join(" • "),
+          rowIndex: rowIdx,
+        }
+      : null;
+    setClickedReserveItem(enrichedItem);
     setReserveProductSearch("");
     setReserveVariantSearch("");
     setOpenReserveDropdown(null);
     setShowReserveModal(true);
 
     if (stocks.length > 0) {
-      applyInitialReserveSelection(stocks, item);
+      applyInitialReserveSelection(stocks, enrichedItem);
     } else {
       setSelectedReserveProduct("");
       setSelectedReserveStockId("");
@@ -1132,7 +1182,7 @@ export default function Approvals({ defaultTab = "all" }) {
 
     const freshStocks = await fetchWarehouseStocks();
     if (!reserveUserTouchedRef.current && freshStocks.length > 0) {
-      applyInitialReserveSelection(freshStocks, item);
+      applyInitialReserveSelection(freshStocks, enrichedItem);
     }
   };
 
@@ -1218,6 +1268,12 @@ export default function Approvals({ defaultTab = "all" }) {
   const handleCreateReservation = async (e) => {
     e.preventDefault();
     if (isSubmittingReserve) return;
+    if (activeReserveItemReservation) {
+      const msg = `This item already has an active reservation of ${activeReserveItemReservation.quantity} pcs. Release it first before creating a new reservation.`;
+      setReserveError(msg);
+      showToast(msg, "error");
+      return;
+    }
     if (!selectedOrder || !selectedReserveStockId) {
       setReserveError("Please select a product variant to reserve.");
       return;
@@ -1250,6 +1306,8 @@ export default function Approvals({ defaultTab = "all" }) {
       const res = await api.post("/api/stock-room/reserve", {
         stockId: selectedReserveStockId,
         orderId: ordId,
+        orderItemKey: clickedReserveItem?.orderItemKey || "",
+        orderItemLabel: clickedReserveItem?.orderItemLabel || "",
         clientName: selectedOrder.clientName || selectedOrder.companyName || "",
         size: selectedReserveSize,
         quantity: qty,
@@ -1478,7 +1536,15 @@ export default function Approvals({ defaultTab = "all" }) {
           setSelectedOrder(null);
           setManagerComment("");
           setSearchParams({});
-          navigate(activeProdStage === "logo_printing" && actionType === "submit" ? "/tasks/logo-cutting" : "/tasks/all");
+          navigate(
+            activeProdStage === "logo_printing" && actionType === "submit"
+              ? "/tasks/logo-cutting"
+              : activeProdStage === "logo_cutting" && actionType === "refer_back"
+              ? "/tasks/logo-printing"
+              : activeProdStage === "logo_printing"
+              ? "/tasks/logo-printing"
+              : "/tasks/logo-cutting"
+          );
           fetchOrders();
         }
       } catch (err) {
@@ -1552,6 +1618,9 @@ export default function Approvals({ defaultTab = "all" }) {
         });
 
         if (res.data?.success) {
+          if (res.data.data) {
+            setOrders((prev) => prev.map((o) => (o._id === res.data.data._id ? res.data.data : o)));
+          }
           if (actionType === "save") {
             showToast(`Order #${selectedOrder.orderId || "Order"} handover draft saved!`);
             if (res.data.data) setSelectedOrder(res.data.data);
@@ -1562,9 +1631,12 @@ export default function Approvals({ defaultTab = "all" }) {
           if (resolvedCoordRoute === "staging-to-printing") {
             const normCoordStage = (selectedOrder.orderStage || "sample").toLowerCase().trim();
             const stageTitle = normCoordStage === "partial" ? "Partial" : normCoordStage === "complete" ? "Complete" : "Sample";
+            const isEmbSelected = isOrderEmbroidery(selectedOrder);
             showToast(
               actionType === "submit"
-                ? (res.data.movedToPrinting
+                ? (res.data.movedToPendingDispatch || isEmbSelected
+                  ? `Order #${selectedOrder.orderId || "Order"} delivered to Pending Dispatch! Moved to Embroidery → Pending Dispatch.`
+                  : res.data.movedToPrinting
                   ? (normCoordStage === "complete"
                     ? `Order #${selectedOrder.orderId || "Order"} delivered to Printing! Moved directly to Complete → Printing.`
                     : `Order #${selectedOrder.orderId || "Order"} delivered to Printing! Both Stock & Production handovers complete — moved to ${stageTitle} → Printing.`)
@@ -1751,6 +1823,9 @@ export default function Approvals({ defaultTab = "all" }) {
 
         const res = await api.patch(`/api/leads/${orderId}/stock-task`, payload);
         if (res.data?.success) {
+          if (res.data.data) {
+            setOrders((prev) => prev.map((o) => (o._id === res.data.data._id ? res.data.data : o)));
+          }
           if (actionType === "save") {
             showToast(`Order #${selectedOrder.orderId || "Order"} stock task saved successfully!`);
             if (res.data.data) {
@@ -1768,7 +1843,11 @@ export default function Approvals({ defaultTab = "all" }) {
             );
             setSelectedOrder(null);
             setSearchParams({});
-            navigate(actionType === "submit" ? (isEmb ? "/tasks/embroidery-ready-to-pick" : "/tasks/ready-to-pick") : "/tasks/all");
+            navigate(
+              actionType === "submit"
+                ? (isEmb ? "/tasks/embroidery-ready-to-pick" : "/tasks/ready-to-pick")
+                : (isEmb ? "/tasks/embroidery-verification" : "/tasks/verification")
+            );
             fetchOrders();
           } else if (activeStage === "ready_to_pick" || isCoordinator) {
             showToast(
@@ -1915,7 +1994,7 @@ export default function Approvals({ defaultTab = "all" }) {
           setSelectedOrder(null);
           setManagerComment("");
           setSearchParams({});
-          navigate("/tasks/all");
+          navigate("/tasks/logo-cutting");
           fetchOrders();
         }
       }
@@ -2362,8 +2441,14 @@ export default function Approvals({ defaultTab = "all" }) {
       } else if (currentTaskTab === "ready-to-pick") {
         // Coordinator Sample, Partial & Complete tile routes
         const cStage = (searchParams.get("stage") || "").toLowerCase().trim();
+        const cWorkflow = (searchParams.get("workflow") || "dtf").toLowerCase().trim();
         if (isCoordinator && (cStage === "sample" || cStage === "partial" || cStage === "complete")) {
-          if (isOrderEmbroidery(order)) return false;
+          if (cStage === "sample") {
+            if (cWorkflow === "embroidery" && !isOrderEmbroidery(order)) return false;
+            if (cWorkflow !== "embroidery" && isOrderEmbroidery(order)) return false;
+          } else if (isOrderEmbroidery(order)) {
+            return false;
+          }
           const oStage = (order.orderStage || "sample").toLowerCase().trim();
           if (oStage !== cStage) return false;
           const cRoute = searchParams.get("route");
@@ -2380,6 +2465,12 @@ export default function Approvals({ defaultTab = "all" }) {
               "staging-ground",
               "customer-approval-awaiting",
               "payment-confirmation",
+              "pending-dispatch",
+              "stock-dispatch",
+              "vendor-received",
+              "received-at-staging-room",
+              "vendor-dispatch-at-staging-room",
+              "vendor-dispatch",
               "delivery-pending",
               "delivered",
               "customer-support",
@@ -2469,7 +2560,7 @@ export default function Approvals({ defaultTab = "all" }) {
       }
       return true;
     }).sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
-  }, [visibleOrders, currentTaskTab, statusTab, searchTerm, roleView, isProdProfile, isStockProfile]);
+  }, [visibleOrders, currentTaskTab, statusTab, searchTerm, roleView, isProdProfile, isStockProfile, isCoordinator, searchParams]);
 
   // Statistics
   const stats = useMemo(() => {
@@ -2529,9 +2620,73 @@ export default function Approvals({ defaultTab = "all" }) {
                 </button>
                 <span style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a" }}>
                   {searchParams.get("route") === "staging-to-printing"
-                    ? "From Staging Room to Printing"
+                    ? (searchParams.get("stage") === "sample"
+                        ? "From Staging Room to Printing Room / Pending Dispatch"
+                        : "From Staging Room to Printing")
                     : "From Verification to Staging Room"}
                 </span>
+                {searchParams.get("stage") === "sample" && (() => {
+                  const activeWf = (searchParams.get("workflow") || "dtf").toLowerCase();
+                  const cRoute = searchParams.get("route");
+                  const isPastPrePrint = (o) => [
+                    "printing", "quality-check", "packaging", "ready-to-pick-up", "staging-room",
+                    "staging-ground", "customer-approval-awaiting", "payment-confirmation",
+                    "pending-dispatch", "stock-dispatch", "vendor-received",
+                    "received-at-staging-room", "vendor-dispatch-at-staging-room", "vendor-dispatch",
+                    "delivery-pending", "delivered", "customer-support",
+                  ].includes((o.subStage || "").toLowerCase().trim().replace(/\s+/g, "-"));
+                  const matchesRoute = (o) => {
+                    if ((o.orderStage || "sample").toLowerCase().trim() !== "sample") return false;
+                    if (cRoute === "verification-to-staging") return getStockStage(o) === "ready_to_pick";
+                    if (cRoute === "staging-to-printing") {
+                      return !isPastPrePrint(o) && getStockStage(o) === "completed" && o.stockApproval?.status === "Approved" && !o.stockHandoverComplete;
+                    }
+                    return getStockStage(o) !== "verification";
+                  };
+                  const dtfCnt = visibleOrders.filter((o) => !isOrderEmbroidery(o) && matchesRoute(o)).length;
+                  const embCnt = visibleOrders.filter((o) => isOrderEmbroidery(o) && matchesRoute(o)).length;
+                  const setWf = (wf) => {
+                    const next = new URLSearchParams(searchParams);
+                    next.set("workflow", wf);
+                    setSearchParams(next);
+                  };
+                  return (
+                    <div style={{ display: "inline-flex", gap: "6px", marginLeft: "6px" }}>
+                      <button
+                        type="button"
+                        onClick={() => setWf("dtf")}
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "8px",
+                          border: activeWf !== "embroidery" ? "1px solid #2563eb" : "1px solid #cbd5e1",
+                          background: activeWf !== "embroidery" ? "#2563eb" : "#ffffff",
+                          color: activeWf !== "embroidery" ? "#ffffff" : "#334155",
+                          fontSize: "12.5px",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        DTF ({dtfCnt})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWf("embroidery")}
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "8px",
+                          border: activeWf === "embroidery" ? "1px solid #2563eb" : "1px solid #cbd5e1",
+                          background: activeWf === "embroidery" ? "#2563eb" : "#ffffff",
+                          color: activeWf === "embroidery" ? "#ffffff" : "#334155",
+                          fontSize: "12.5px",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Embroidery ({embCnt})
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -3779,7 +3934,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                     >
                       <Eye size={15} color="#64748b" /> View Only ({roleView === "production" ? getProductionStageBadgeInfo(selectedOrder).label : getStageBadgeInfo(selectedOrder).label})
                     </span>
-                  ) : (!isCoordinator && isStockProfile && currentTaskTab === "ready-to-pick" && ["sample", "partial"].includes((selectedOrder.orderStage || "sample").toLowerCase())) ? (
+                  ) : (!isCoordinator && isStockProfile && (currentTaskTab === "ready-to-pick" || currentTaskTab === "embroidery-ready-to-pick") && ["sample", "partial"].includes((selectedOrder.orderStage || "sample").toLowerCase())) ? (
                     <span
                       style={{
                         fontSize: "13px",
@@ -4426,22 +4581,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                 <td style={{ padding: "9px 8px", fontSize: "13.5px", color: isYetToBeCompleted ? "#334155" : "#94a3b8" }}>{it.fabric || "-"}</td>
                                 <td style={{ padding: "9px 8px", fontSize: "13.5px", verticalAlign: "middle" }}>
                                   {(() => {
-                                    const currentOrdId = String(selectedOrder?.orderId || selectedOrder?.taskId || selectedOrder?._id || "").trim().toLowerCase();
-                                    const itProd = (it.item || it.enterItem || it.itemType || "").toLowerCase();
-                                    const itCol = (it.color || "").toLowerCase();
-                                    const itSz = (it.size || "M").toUpperCase();
-                                    const matched = (orderReservations || []).filter((r) => {
-                                      const rOrd = String(r.orderId || "").trim().toLowerCase();
-                                      if (currentOrdId && rOrd && rOrd !== currentOrdId) return false;
-                                      const rProd = (r.product || "").toLowerCase();
-                                      const rCol = (r.colour || "").toLowerCase();
-                                      const rSz = (r.size || "").toUpperCase();
-                                      return (
-                                        (rProd.includes(itProd) || itProd.includes(rProd)) &&
-                                        (!itCol || !rCol || rCol.includes(itCol) || itCol.includes(rCol)) &&
-                                        rSz === itSz
-                                      );
-                                    });
+                                    const matched = getOrderItemReservations(it, idx);
                                     const resQty = matched.reduce((a, b) => a + (b.quantity || 0), 0);
                                     return (
                                       <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "nowrap" }}>
@@ -4464,7 +4604,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                         {roleView === "stock" && (
                                           <button
                                             type="button"
-                                            onClick={() => handleOpenReserveModal(it)}
+                                            onClick={() => handleOpenReserveModal(it, idx)}
                                             style={{
                                               background: "none",
                                               border: "none",
@@ -7181,6 +7321,66 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                   </div>
                 )}
 
+                {activeReserveItemReservation && (
+                  <div
+                    role="alert"
+                    style={{
+                      background: "#fffbeb",
+                      border: "1px solid #fcd34d",
+                      color: "#92400e",
+                      borderRadius: "8px",
+                      padding: "10px 14px",
+                      fontSize: "12.5px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "8px",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: "8px" }}>
+                      <AlertCircle size={16} color="#d97706" style={{ flexShrink: 0, marginTop: "2px" }} />
+                      <div>
+                        <strong style={{ display: "block", color: "#78350f", marginBottom: "2px" }}>
+                          Already Reserved ({activeReserveItemReservation.quantity} pcs)
+                        </strong>
+                        <span>
+                          This item already has an active reservation of{" "}
+                          <strong>{activeReserveItemReservation.quantity} pcs</strong> (
+                          {activeReserveItemReservation.product} • {activeReserveItemReservation.colour}, Size{" "}
+                          {activeReserveItemReservation.size}). Only 1 active reservation is allowed per item—release
+                          the existing reservation first to create a new reservation.
+                        </span>
+                      </div>
+                    </div>
+                    {roleView === "stock" && (
+                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowReserveModal(false);
+                            handleOpenReleaseModal(activeReserveItemReservation);
+                          }}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            background: "#dc2626",
+                            border: "none",
+                            padding: "6px 12px",
+                            borderRadius: "6px",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            color: "#ffffff",
+                          }}
+                        >
+                          <RotateCcw size={13} />
+                          Release Existing Reservation ({activeReserveItemReservation.quantity} pcs)
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* STEP 1: GARMENT TYPE DROPDOWN */}
                 <div className="reserve-step-block" ref={reserveProductDropdownRef}>
                   <div className="reserve-step-header">
@@ -7607,6 +7807,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                 <button
                   type="submit"
                   disabled={
+                    Boolean(activeReserveItemReservation) ||
                     isSubmittingReserve ||
                     !selectedReserveStockId ||
                     currentReserveAvail === 0 ||
@@ -7621,6 +7822,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                     fontSize: "13px",
                     fontWeight: 600,
                     cursor:
+                      Boolean(activeReserveItemReservation) ||
                       isSubmittingReserve ||
                       !selectedReserveStockId ||
                       currentReserveAvail === 0 ||
@@ -7630,6 +7832,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                         : "pointer",
                     color: "#ffffff",
                     opacity:
+                      Boolean(activeReserveItemReservation) ||
                       isSubmittingReserve ||
                       !selectedReserveStockId ||
                       currentReserveAvail === 0 ||

@@ -23,6 +23,8 @@ export default function CoordinatorDashboard() {
     return [];
   });
   const [loading, setLoading] = useState(false);
+  const [sampleVerifTab, setSampleVerifTab] = useState("dtf");
+  const [sampleStagingTab, setSampleStagingTab] = useState("dtf");
 
   const fetchLeads = async () => {
     setLoading(true);
@@ -56,7 +58,11 @@ export default function CoordinatorDashboard() {
   const stageMetrics = useMemo(() => {
     const calc = (stageKey) => {
       let verificationToStaging = 0;
+      let verificationToStagingDtf = 0;
+      let verificationToStagingEmb = 0;
       let stagingToPrinting = 0;
+      let stagingToPrintingDtf = 0;
+      let stagingToPrintingEmb = 0;
       let logoCuttingToPrinting = 0;
       let printingToStaging = 0;
 
@@ -73,9 +79,10 @@ export default function CoordinatorDashboard() {
         const subStage = (o.subStage || "").toLowerCase().trim().replace(/\s+/g, "-");
         const stockTaskStage = (o.stockTaskStage || "").toLowerCase().trim();
         const prodTaskStage = (o.productionTaskStage || "").toLowerCase().trim();
+        const isEmb = isEmbroideryOrder(o);
 
         if (stageKey === "sample" || stageKey === "partial" || stageKey === "complete") {
-          if (isEmbroideryOrder(o)) return;
+          if (isEmb && stageKey !== "sample") return;
           const isAlreadyPastPrePrinting = [
             "printing",
             "quality-check",
@@ -85,17 +92,25 @@ export default function CoordinatorDashboard() {
             "staging-ground",
             "customer-approval-awaiting",
             "payment-confirmation",
+            "pending-dispatch",
+            "stock-dispatch",
+            "vendor-received",
+            "received-at-staging-room",
+            "vendor-dispatch-at-staging-room",
+            "vendor-dispatch",
             "delivery-pending",
             "delivered",
             "customer-support",
           ].includes(subStage);
 
-          // 1. Stock: From Verification to Staging Room
+          // 1. Stock: From Verification to Staging Room (DTF + Embroidery in Sample)
           if (stockTaskStage === "ready_to_pick") {
             verificationToStaging++;
+            if (isEmb) verificationToStagingEmb++;
+            else verificationToStagingDtf++;
           }
 
-          // 2. Stock: From Staging Room to Printing
+          // 2. Stock: From Staging Room to Printing / Pending Dispatch (DTF + Embroidery in Sample)
           if (
             !isAlreadyPastPrePrinting &&
             stockTaskStage === "completed" &&
@@ -103,10 +118,13 @@ export default function CoordinatorDashboard() {
             !o.stockHandoverComplete
           ) {
             stagingToPrinting++;
+            if (isEmb) stagingToPrintingEmb++;
+            else stagingToPrintingDtf++;
           }
 
-          // 3. Production: From Logo Cutting to Printing (Skipped in Complete stage)
+          // 3. Production: From Logo Cutting to Printing (DTF Sample & Partial only)
           if (
+            !isEmb &&
             stageKey !== "complete" &&
             !isAlreadyPastPrePrinting &&
             (prodTaskStage === "completed" || o.productionApproval?.status === "Approved") &&
@@ -115,8 +133,8 @@ export default function CoordinatorDashboard() {
             logoCuttingToPrinting++;
           }
 
-          // 4. Printing / Packaging: From Printing to Staging Room (Sample), From Packaging to Staging Room (Partial), From Packaging to Ready to Deliver (Complete)
-          if (subStage === "ready-to-pick-up" && !o.printingHandoverComplete) {
+          // 4. Printing / Packaging: From Printing to Staging Room (DTF only)
+          if (!isEmb && subStage === "ready-to-pick-up" && !o.printingHandoverComplete) {
             printingToStaging++;
           }
           return;
@@ -177,7 +195,11 @@ export default function CoordinatorDashboard() {
         total,
         fromStockTotal,
         verificationToStaging,
+        verificationToStagingDtf,
+        verificationToStagingEmb,
         stagingToPrinting,
+        stagingToPrintingDtf,
+        stagingToPrintingEmb,
         logoCuttingToPrinting,
         printingToStaging,
       };
@@ -285,7 +307,10 @@ export default function CoordinatorDashboard() {
                   className="coord-subtile"
                   onClick={(e) => {
                     e.stopPropagation();
-                    navigate(section.stockVerificationTargetUrl);
+                    const url = section.key === "sample"
+                      ? `${section.stockVerificationTargetUrl}&workflow=${sampleVerifTab}`
+                      : section.stockVerificationTargetUrl;
+                    navigate(url);
                   }}
                   role="button"
                   tabIndex={0}
@@ -294,24 +319,79 @@ export default function CoordinatorDashboard() {
                   <div className="coord-subtile-header">
                     <span className="coord-subtile-label">From Verification to Staging Room</span>
                   </div>
-                  <div className="coord-subtile-count">{section.metrics.verificationToStaging}</div>
+                  {section.key === "sample" && (
+                    <div className="coord-subtile-tabs" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className={`coord-subtile-tab ${sampleVerifTab === "dtf" ? "active" : ""}`}
+                        onClick={() => setSampleVerifTab("dtf")}
+                      >
+                        DTF ({section.metrics.verificationToStagingDtf})
+                      </button>
+                      <button
+                        type="button"
+                        className={`coord-subtile-tab ${sampleVerifTab === "embroidery" ? "active" : ""}`}
+                        onClick={() => setSampleVerifTab("embroidery")}
+                      >
+                        Embroidery ({section.metrics.verificationToStagingEmb})
+                      </button>
+                    </div>
+                  )}
+                  <div className="coord-subtile-count">
+                    {section.key === "sample"
+                      ? (sampleVerifTab === "embroidery"
+                          ? section.metrics.verificationToStagingEmb
+                          : section.metrics.verificationToStagingDtf)
+                      : section.metrics.verificationToStaging}
+                  </div>
                 </div>
 
-                {/* Sub-tile 2: From Staging Room to Printing */}
+                {/* Sub-tile 2: From Staging Room to Printing (Sample: Printing Room / Pending Dispatch) */}
                 <div
                   className="coord-subtile"
                   onClick={(e) => {
                     e.stopPropagation();
-                    navigate(section.stockStagingTargetUrl);
+                    const url = section.key === "sample"
+                      ? `${section.stockStagingTargetUrl}&workflow=${sampleStagingTab}`
+                      : section.stockStagingTargetUrl;
+                    navigate(url);
                   }}
                   role="button"
                   tabIndex={0}
-                  title="From Staging Room to Printing"
+                  title={section.key === "sample" ? "From Staging Room to Printing Room / Pending Dispatch" : "From Staging Room to Printing"}
                 >
                   <div className="coord-subtile-header">
-                    <span className="coord-subtile-label">From Staging Room to Printing</span>
+                    <span className="coord-subtile-label">
+                      {section.key === "sample"
+                        ? "From Staging Room to Printing Room / Pending Dispatch"
+                        : "From Staging Room to Printing"}
+                    </span>
                   </div>
-                  <div className="coord-subtile-count">{section.metrics.stagingToPrinting}</div>
+                  {section.key === "sample" && (
+                    <div className="coord-subtile-tabs" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className={`coord-subtile-tab ${sampleStagingTab === "dtf" ? "active" : ""}`}
+                        onClick={() => setSampleStagingTab("dtf")}
+                      >
+                        DTF ({section.metrics.stagingToPrintingDtf})
+                      </button>
+                      <button
+                        type="button"
+                        className={`coord-subtile-tab ${sampleStagingTab === "embroidery" ? "active" : ""}`}
+                        onClick={() => setSampleStagingTab("embroidery")}
+                      >
+                        Embroidery ({section.metrics.stagingToPrintingEmb})
+                      </button>
+                    </div>
+                  )}
+                  <div className="coord-subtile-count">
+                    {section.key === "sample"
+                      ? (sampleStagingTab === "embroidery"
+                          ? section.metrics.stagingToPrintingEmb
+                          : section.metrics.stagingToPrintingDtf)
+                      : section.metrics.stagingToPrinting}
+                  </div>
                 </div>
               </div>
             </div>

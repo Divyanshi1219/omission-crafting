@@ -12,6 +12,34 @@ import {
 } from '../utils/stageAttachments';
 import './OrderManagement.css';
 
+const formatDefaultDeliveryAddress = (d) => {
+  if (!d) return '';
+  const statePin = [d.state, d.pincode].filter(Boolean).join(' ');
+  return [d.companyAddress, statePin].filter(Boolean).join(', ');
+};
+
+const getResolvedDeliveryAddress = (d) =>
+  d?.completeDeliveryPendingData?.deliveryAddress || formatDefaultDeliveryAddress(d);
+
+const buildDeliveryPendingStageData = (sf) => ({
+  deliveryAddress: String(sf.completeDeliveryAddress || '').trim(),
+  courierName: String(sf.completeCourierName || '').trim(),
+  trackingNumber: String(sf.completeTrackingNumber || '').trim(),
+  dispatchDate: sf.completeDispatchDate || '',
+  driverPhone: String(sf.completeDriverPhone || '').trim(),
+  dispatchComplete: true,
+  note: sf.note,
+});
+
+const buildDeliveredStageData = (sf) => ({
+  deliveredDate: sf.completeDeliveryDate || new Date().toISOString().split('T')[0],
+  receivedBy: String(sf.completeReceivedBy || '').trim(),
+  recipientContact: String(sf.completeRecipientPhone || '').trim(),
+  podNumber: String(sf.completePodNumber || '').trim(),
+  deliveryVerified: true,
+  note: sf.note,
+});
+
 const FULL_ORDER_STAGES = [
   'New',
   'Review',
@@ -36,10 +64,11 @@ const SAMPLE_STAGES = [
 
 const EMBROIDERY_SAMPLE_STAGES = [
   'Review',
+  'Pending Dispatch',
   'Stock Dispatch',
   'Vendor Received',
-  'Vendor Dispatch at Staging Room',
-  'Delivery Pending',
+  'Received at Staging Room',
+  'Ready to Deliver',
   'Delivered',
   'Customer Support'
 ];
@@ -223,15 +252,18 @@ const getLeadStageInfo = (item, targetStage, targetSubStage, targetWorkflow = 'd
       const isOrder = rawSub === 'order' || rawSub === 'new' || rawSub === 'leads' || !rawSub;
       return { matches: isOrder, status: item.approvalStatus === 'Approved' ? 'approved' : 'in_progress', isCompleted: item.approvalStatus === 'Approved' };
     }
+    if (normTargetSub === 'pending-dispatch') {
+      return { matches: (item.subStage || '').toLowerCase().trim() === 'pending-dispatch', status: 'in_progress', isCompleted: false };
+    }
     if (normTargetSub === 'stock-dispatch') {
       return { matches: (item.subStage || '').toLowerCase().trim() === 'stock-dispatch', status: 'in_progress', isCompleted: false };
     }
     if (normTargetSub === 'vendor-received') {
       return { matches: (item.subStage || '').toLowerCase().trim() === 'vendor-received', status: 'in_progress', isCompleted: false };
     }
-    if (normTargetSub === 'vendor-dispatch-at-staging-room' || normTargetSub === 'staging-room' || normTargetSub === 'vendor-dispatch') {
+    if (normTargetSub === 'received-at-staging-room' || normTargetSub === 'vendor-dispatch-at-staging-room' || normTargetSub === 'staging-room' || normTargetSub === 'vendor-dispatch') {
       const rawSub = (item.subStage || '').toLowerCase().trim();
-      return { matches: rawSub === 'vendor-dispatch-at-staging-room' || rawSub === 'staging-room' || rawSub === 'vendor-dispatch', status: 'in_progress', isCompleted: false };
+      return { matches: rawSub === 'received-at-staging-room' || rawSub === 'vendor-dispatch-at-staging-room' || rawSub === 'staging-room' || rawSub === 'vendor-dispatch', status: 'in_progress', isCompleted: false };
     }
     if (normTargetSub === 'delivery-pending') {
       return { matches: (item.subStage || '').toLowerCase().trim() === 'delivery-pending', status: 'in_progress', isCompleted: false };
@@ -366,19 +398,19 @@ const getLeadStageInfo = (item, targetStage, targetSubStage, targetWorkflow = 'd
     );
 
   const isSampleOrPartialAlreadyPastPrePrinting =
-    (itemStage === 'sample' && ['printing', 'ready-to-pick-up', 'staging-room', 'staging-ground', 'customer-approval-awaiting'].includes(itemSub)) ||
+    (itemStage === 'sample' && ['printing', 'ready-to-pick-up', 'staging-room', 'staging-ground', 'customer-approval-awaiting', 'pending-dispatch', 'stock-dispatch', 'vendor-received', 'received-at-staging-room', 'vendor-dispatch-at-staging-room', 'vendor-dispatch', 'delivery-pending', 'delivered', 'customer-support'].includes(itemSub)) ||
     (itemStage === 'partial' && ['printing', 'quality-check', 'packaging', 'ready-to-pick-up', 'staging-room', 'staging-ground', 'payment-confirmation'].includes(itemSub)) ||
     (itemStage === 'complete' && ['printing', 'quality-check', 'packaging', 'ready-to-pick-up', 'staging-room', 'staging-ground', 'delivery-pending', 'delivered', 'customer-support'].includes(itemSub));
 
   if (isCoordTotal) {
-    if (!stageMatches || isEmb) return { matches: false, status: 'none', isCompleted: false };
+    if (!stageMatches || (isEmb && normTargetStage !== 'sample')) return { matches: false, status: 'none', isCompleted: false };
     const stTask = (item.stockTaskStage || '').toLowerCase().trim();
     const prTask = (item.productionTaskStage || '').toLowerCase().trim();
     const hasPendingCoordHandover =
       stTask === 'ready_to_pick' ||
       (!isSampleOrPartialAlreadyPastPrePrinting && stTask === 'completed' && item.stockApproval?.status === 'Approved' && !item.stockHandoverComplete) ||
-      (normTargetStage !== 'complete' && !isSampleOrPartialAlreadyPastPrePrinting && (prTask === 'completed' || item.productionApproval?.status === 'Approved') && !item.productionHandoverComplete) ||
-      (itemSub === 'ready-to-pick-up' && !item.printingHandoverComplete);
+      (!isEmb && normTargetStage !== 'complete' && !isSampleOrPartialAlreadyPastPrePrinting && (prTask === 'completed' || item.productionApproval?.status === 'Approved') && !item.productionHandoverComplete) ||
+      (!isEmb && itemSub === 'ready-to-pick-up' && !item.printingHandoverComplete);
     return { matches: hasPendingCoordHandover, status: 'in_progress', isCompleted: false };
   }
 
@@ -557,11 +589,13 @@ const STAGE_ROUTE_MAP = {
   '/order/embroidery/leads': 'Leads',
   '/order/embroidery/sample/all': 'All',
   '/order/embroidery/sample/order': 'Review',
+  '/order/embroidery/sample/pending-dispatch': 'Pending Dispatch',
   '/order/embroidery/sample/stock-dispatch': 'Stock Dispatch',
   '/order/embroidery/sample/vendor-received': 'Vendor Received',
-  '/order/embroidery/sample/vendor-dispatch-at-staging-room': 'Vendor Dispatch at Staging Room',
-  '/order/embroidery/sample/vendor-dispatch': 'Vendor Dispatch at Staging Room',
-  '/order/embroidery/sample/staging-room': 'Vendor Dispatch at Staging Room',
+  '/order/embroidery/sample/received-at-staging-room': 'Received at Staging Room',
+  '/order/embroidery/sample/vendor-dispatch-at-staging-room': 'Received at Staging Room',
+  '/order/embroidery/sample/vendor-dispatch': 'Received at Staging Room',
+  '/order/embroidery/sample/staging-room': 'Received at Staging Room',
   '/order/embroidery/sample/delivery-pending': 'Ready to Deliver',
   '/order/embroidery/sample/delivered': 'Delivered',
   '/order/embroidery/sample/customer-support': 'Customer Support',
@@ -591,7 +625,7 @@ const formatOrderCreatedOn = (item) => {
       const yyyy = d.getFullYear();
       return `${dd}-${mm}-${yyyy}`;
     }
-  } catch (_) {}
+  } catch (_) { }
   return String(val);
 };
 
@@ -657,7 +691,7 @@ function OrderManagement() {
       if (selectedOverviewEmployee) {
         sessionStorage.setItem('selected_overview_employee', selectedOverviewEmployee);
       }
-    } catch (_) {}
+    } catch (_) { }
   }, [selectedOverviewEmployee]);
 
   useEffect(() => {
@@ -750,16 +784,21 @@ function OrderManagement() {
   ]);
 
   useEffect(() => {
-    api.get('/api/items')
-      .then((res) => {
-        if (res.data?.data && Array.isArray(res.data.data) && res.data.data.length > 0) {
-          setMasterItems(res.data.data);
-        }
-      })
-      .catch((err) => {
-        console.warn('Could not fetch master items catalog, using fallback:', err.message);
-      });
-  }, []);
+    const loadMasterItems = () => {
+      api.get('/api/items')
+        .then((res) => {
+          if (res.data?.data && Array.isArray(res.data.data) && res.data.data.length > 0) {
+            setMasterItems(res.data.data);
+          }
+        })
+        .catch((err) => {
+          console.warn('Could not fetch master items catalog, using fallback:', err.message);
+        });
+    };
+    loadMasterItems();
+    window.addEventListener('focus', loadMasterItems);
+    return () => window.removeEventListener('focus', loadMasterItems);
+  }, [location.pathname]);
 
   const [masterFabrics, setMasterFabrics] = useState([
     { name: 'Cotton' },
@@ -987,30 +1026,55 @@ function OrderManagement() {
     completeStagingBayStaged: true,
     completeStagingCartonCountMatched: true,
     completeStagingRack: '',
-    completeCourierName: 'Blue Dart Express',
-    completeTrackingNumber: 'AWB-BD-882319',
-    completeDispatchDate: new Date().toISOString().split('T')[0],
-    completeDriverPhone: '+91 98765 43210',
+    completeDeliveryAddress: '',
+    completeCourierName: '',
+    completeTrackingNumber: '',
+    completeDispatchDate: '',
+    completeDriverPhone: '',
     completeDeliveryDate: new Date().toISOString().split('T')[0],
-    completeReceivedBy: 'Store Manager',
-    completeRecipientPhone: '+91 98110 00000',
-    completePodNumber: 'POD-99214',
+    completeReceivedBy: '',
+    completeRecipientPhone: '',
+    completePodNumber: '',
     completeClientRating: 5,
     completeSupportResolution: 'Delivered & Client Fully Satisfied',
     completeClientFeedback: 'Sample and bulk garments matched our exact specifications. Excellent delivery!',
 
     // Embroidery
+    embroideryPendingReasonFlag: '',
+    embroideryPendingReasonDesc: '',
+    embroideryPendingDispatchAttachments: [],
     embroideryStockDispatched: '',
+    embroideryStockModeOfDelivery: '',
+    embroideryStockQuantityDispatched: '',
+    embroideryStockDispatchDate: new Date().toISOString().split('T')[0],
     embroideryStockDispatchAttachments: [],
     embroideryVendorReceived: '',
     embroideryVendorReceivedAttachments: [],
     embroideryVendorDispatchedToStaging: '',
+    embroideryStagingQtyReceived: '0',
+    embroideryStagingQtyNotReceived: '0',
     embroideryVendorDispatchAttachments: [],
 
     note: '',
     assignedTo: '',
   });
   const [submittingStageAction, setSubmittingStageAction] = useState(false);
+  const submittingStageRef = useRef(false);
+  const submittingLeadRef = useRef(false);
+
+  const syncUpdatedLeadInList = (updatedLead) => {
+    if (!updatedLead?._id) return;
+    setLeadsList((prev) => {
+      const exists = prev.some((l) => l._id === updatedLead._id);
+      const next = exists
+        ? prev.map((l) => (l._id === updatedLead._id ? { ...l, ...updatedLead } : l))
+        : [updatedLead, ...prev];
+      try {
+        sessionStorage.setItem("omission_cached_leads", JSON.stringify(next));
+      } catch (_) { }
+      return next;
+    });
+  };
 
   const fetchAllLeads = () => {
     api.get('/api/leads')
@@ -1388,7 +1452,7 @@ function OrderManagement() {
       if (res.data?.data) {
         const updatedRecord = res.data.data;
         setOrderApprovalData(updatedRecord);
-        setLeadsList((prev) => prev.map((l) => (l._id === updatedRecord._id ? updatedRecord : l)));
+        syncUpdatedLeadInList(updatedRecord);
       }
       if (isLeadQuery) {
         setQuery('lead');
@@ -1534,7 +1598,7 @@ function OrderManagement() {
     prodAppr.status === 'Referred Back';
 
   const handleLeadManagerAction = async (status, noteOverride = '') => {
-    if (!editId || submittingLeadAction) return;
+    if (!editId || submittingLeadAction || submittingLeadRef.current) return;
     if (isEditingItems) {
       alert('You have unsaved item edits. Please click "Save Items" or "Cancel" in the Add Item section first.');
       return;
@@ -1547,6 +1611,7 @@ function OrderManagement() {
       return;
     }
 
+    submittingLeadRef.current = true;
     setSubmittingLeadAction(true);
     setActionSuccessMsg('');
     try {
@@ -1561,6 +1626,7 @@ function OrderManagement() {
       const res = await api.patch(`/api/leads/${editId}/approval`, payload);
       if (res.data?.success) {
         setOrderApprovalData(res.data.data);
+        syncUpdatedLeadInList(res.data.data);
         const msg = status === 'Approved'
           ? `Order #${res.data.data?.orderId || 'Order'} approved successfully! Moved to next stage (${(res.data.data?.subStage || 'dtf-pending').replace(/-/g, ' ').toUpperCase()}).`
           : `Order #${res.data.data?.orderId || 'Order'} referred back to sales executive with mandatory correction note.`;
@@ -1586,6 +1652,7 @@ function OrderManagement() {
       console.error('Error submitting lead approval:', err);
       alert(err.response?.data?.message || 'Failed to update lead approval status.');
     } finally {
+      submittingLeadRef.current = false;
       setSubmittingLeadAction(false);
     }
   };
@@ -1603,11 +1670,13 @@ function OrderManagement() {
               const totalQty = d.totalQuantity || 100;
               const fromUrl = searchParams.get('from') || '';
               let stageNote = '';
-              if (fromUrl.includes('/stock-dispatch')) {
-                stageNote = d.embroideryStockDispatchData?.note || d.stockTaskData?.note || '';
+              if (fromUrl.includes('/pending-dispatch')) {
+                stageNote = d.embroideryPendingDispatchData?.note || d.stockTaskData?.note || '';
+              } else if (fromUrl.includes('/stock-dispatch')) {
+                stageNote = d.embroideryStockDispatchData?.note || d.embroideryPendingDispatchData?.note || d.stockTaskData?.note || '';
               } else if (fromUrl.includes('/vendor-received')) {
                 stageNote = d.embroideryVendorReceivedData?.note || d.embroideryStockDispatchData?.note || '';
-              } else if (fromUrl.includes('/vendor-dispatch-at-staging-room') || fromUrl.includes('/vendor-dispatch')) {
+              } else if (fromUrl.includes('/received-at-staging-room') || fromUrl.includes('/vendor-dispatch-at-staging-room') || fromUrl.includes('/vendor-dispatch')) {
                 stageNote = d.embroideryVendorDispatchData?.note || d.embroideryVendorReceivedData?.note || '';
               } else if (fromUrl.includes('/customer-approval-awaiting')) {
                 stageNote = d.customerApprovalData?.note || d.sampleStagingGroundData?.note || '';
@@ -1655,8 +1724,8 @@ function OrderManagement() {
               const readyPickupData = isPartialStageLoad
                 ? (d.partialReadyToPickUpData || {})
                 : isCompleteStageLoad
-                ? (d.completeReadyToPickUpData || {})
-                : (d.sampleReadyToPickUpData || {});
+                  ? (d.completeReadyToPickUpData || {})
+                  : (d.sampleReadyToPickUpData || {});
               const stagingGroundData = d.sampleStagingGroundData || {};
               const customerData = d.customerApprovalData || {};
               const partialDefaultQty = Number(customerData.partialQuantity) ||
@@ -1697,19 +1766,22 @@ function OrderManagement() {
               const printingPickupCount = isPartialStageLoad
                 ? (d.partialPackagingData?.packedCount || d.partialPrintingData?.printedCount || partialDefaultQty)
                 : isCompleteStageLoad
-                ? (d.completePackagingData?.totalUnitsPacked || d.completePrintingData?.printedCount || completeDefaultQty)
-                : (printingData.readyToPickupCount || printingData.printedCount || sampleCount || 1);
+                  ? (d.completePackagingData?.totalUnitsPacked || d.completePrintingData?.printedCount || completeDefaultQty)
+                  : (printingData.readyToPickupCount || printingData.printedCount || sampleCount || 1);
 
               let initialStageStatus = printingData.printingStatus;
-              if (fromUrl.includes('/stock-dispatch')) {
-                const v = d.embroideryStockDispatchData?.dispatched;
-                initialStageStatus = v === 'no' ? 'On Hold' : v === 'yes' ? 'Complete' : (d.embroideryStockDispatchData?.stageStatus || 'Work in Progress');
+              if (fromUrl.includes('/pending-dispatch')) {
+                const v = d.embroideryPendingDispatchData?.hasPendingReason;
+                initialStageStatus = v === 'yes' ? 'On Hold' : v === 'no' ? 'Complete' : (d.embroideryPendingDispatchData?.stageStatus || 'Work in Progress');
+              } else if (fromUrl.includes('/stock-dispatch')) {
+                const isDone = d.embroideryStockDispatchData?.dispatchComplete || d.embroideryStockDispatchData?.dispatched === 'yes';
+                initialStageStatus = isDone ? 'Complete' : (d.embroideryStockDispatchData?.stageStatus || 'Work in Progress');
               } else if (fromUrl.includes('/vendor-received')) {
                 const v = d.embroideryVendorReceivedData?.received;
                 initialStageStatus = v === 'no' ? 'On Hold' : v === 'yes' ? 'Complete' : (d.embroideryVendorReceivedData?.stageStatus || 'Work in Progress');
-              } else if (fromUrl.includes('/vendor-dispatch-at-staging-room') || fromUrl.includes('/vendor-dispatch')) {
-                const v = d.embroideryVendorDispatchData?.dispatchedToStaging;
-                initialStageStatus = v === 'no' ? 'On Hold' : v === 'yes' ? 'Complete' : (d.embroideryVendorDispatchData?.stageStatus || 'Work in Progress');
+              } else if (fromUrl.includes('/received-at-staging-room') || fromUrl.includes('/vendor-dispatch-at-staging-room') || fromUrl.includes('/vendor-dispatch')) {
+                const isDone = d.embroideryVendorDispatchData?.stagingReady || d.embroideryVendorDispatchData?.dispatchedToStaging === 'yes';
+                initialStageStatus = isDone ? 'Complete' : (d.embroideryVendorDispatchData?.stageStatus || 'Work in Progress');
               } else if (fromUrl.includes('/embroidery/sample/delivery-pending')) {
                 initialStageStatus = d.completeDeliveryPendingData?.dispatchComplete ? 'Complete' : 'Work in Progress';
               } else if (fromUrl.includes('/embroidery/sample/delivered')) {
@@ -1773,11 +1845,13 @@ function OrderManagement() {
               const isComplete = (d.orderStage || '').toLowerCase() === 'complete';
 
               if (isOrderEmbroidery(d) || fromUrl.includes('/embroidery')) {
-                if (fromUrl.includes('/stock-dispatch')) {
-                  initialAssignedTo = d.embroideryStockDispatchData?.assignedTo || d.stockTaskData?.assignedTo || d.assignedTo || '';
+                if (fromUrl.includes('/pending-dispatch')) {
+                  initialAssignedTo = d.embroideryPendingDispatchData?.assignedTo || d.stockTaskData?.assignedTo || d.assignedTo || '';
+                } else if (fromUrl.includes('/stock-dispatch')) {
+                  initialAssignedTo = d.embroideryStockDispatchData?.assignedTo || d.embroideryPendingDispatchData?.assignedTo || d.stockTaskData?.assignedTo || d.assignedTo || '';
                 } else if (fromUrl.includes('/vendor-received')) {
                   initialAssignedTo = d.embroideryVendorReceivedData?.assignedTo || d.embroideryStockDispatchData?.assignedTo || d.assignedTo || '';
-                } else if (fromUrl.includes('/vendor-dispatch-at-staging-room') || fromUrl.includes('/vendor-dispatch')) {
+                } else if (fromUrl.includes('/received-at-staging-room') || fromUrl.includes('/vendor-dispatch-at-staging-room') || fromUrl.includes('/vendor-dispatch')) {
                   initialAssignedTo = d.embroideryVendorDispatchData?.assignedTo || d.embroideryVendorReceivedData?.assignedTo || d.embroideryStockDispatchData?.assignedTo || d.assignedTo || '';
                 } else if (fromUrl.includes('/delivery-pending')) {
                   initialAssignedTo = d.completeDeliveryPendingData?.assignedTo || d.embroideryVendorDispatchData?.assignedTo || d.assignedTo || '';
@@ -1883,14 +1957,15 @@ function OrderManagement() {
                 completeStagingBayStaged: d.completeStagingRoomData?.bayStaged !== undefined ? d.completeStagingRoomData.bayStaged : true,
                 completeStagingCartonCountMatched: d.completeStagingRoomData?.cartonCountMatched !== undefined ? d.completeStagingRoomData.cartonCountMatched : true,
                 completeStagingRack: d.completeStagingRoomData?.stagedRackNumber || '',
-                completeCourierName: d.completeDeliveryPendingData?.courierName || 'Blue Dart Express',
-                completeTrackingNumber: d.completeDeliveryPendingData?.trackingNumber || (d.orderId ? `AWB-BD-${d.orderId}` : 'AWB-BD-882319'),
-                completeDispatchDate: d.completeDeliveryPendingData?.dispatchDate || new Date().toISOString().split('T')[0],
-                completeDriverPhone: d.completeDeliveryPendingData?.driverPhone || '+91 98765 43210',
-                completeDeliveryDate: d.completeDeliveredData?.deliveredDate || new Date().toISOString().split('T')[0],
-                completeReceivedBy: d.completeDeliveredData?.receivedBy || d.clientName || 'Store Manager',
-                completeRecipientPhone: d.completeDeliveredData?.recipientContact || d.phoneNumber || '+91 98110 00000',
-                completePodNumber: d.completeDeliveredData?.podNumber || (d.orderId ? `POD-${d.orderId}` : 'POD-99214'),
+                completeDeliveryAddress: getResolvedDeliveryAddress(d),
+                completeCourierName: d.completeDeliveryPendingData?.courierName || '',
+                completeTrackingNumber: d.completeDeliveryPendingData?.trackingNumber || '',
+                completeDispatchDate: d.completeDeliveryPendingData?.dispatchDate || '',
+                completeDriverPhone: d.completeDeliveryPendingData?.driverPhone || '',
+                completeDeliveryDate: d.completeDeliveredData?.deliveredDate || d.completeDeliveryPendingData?.dispatchDate || new Date().toISOString().split('T')[0],
+                completeReceivedBy: d.completeDeliveredData?.receivedBy || '',
+                completeRecipientPhone: d.completeDeliveredData?.recipientContact || '',
+                completePodNumber: d.completeDeliveredData?.podNumber || '',
                 completeClientRating: d.completeCustomerSupportData?.clientRating || 5,
                 completeSupportResolution: d.completeCustomerSupportData?.supportResolutionStatus || 'Delivered & Client Fully Satisfied',
                 completeClientFeedback: d.completeCustomerSupportData?.feedbackNotes || 'Sample and bulk garments matched our exact specifications. Excellent delivery!',
@@ -1907,7 +1982,20 @@ function OrderManagement() {
                   : [],
 
                 // Embroidery
+                embroideryPendingReasonFlag: d.embroideryPendingDispatchData?.hasPendingReason || '',
+                embroideryPendingReasonDesc: d.embroideryPendingDispatchData?.reasonDescription || '',
+                embroideryPendingDispatchAttachments: Array.isArray(d.embroideryPendingDispatchData?.attachments)
+                  ? d.embroideryPendingDispatchData.attachments
+                  : [],
                 embroideryStockDispatched: d.embroideryStockDispatchData?.dispatched || '',
+                embroideryStockModeOfDelivery: d.embroideryStockDispatchData?.modeOfDelivery || '',
+                embroideryStockQuantityDispatched:
+                  d.embroideryStockDispatchData?.quantityDispatched !== undefined &&
+                    d.embroideryStockDispatchData?.quantityDispatched !== null &&
+                    Number(d.embroideryStockDispatchData.quantityDispatched) > 0
+                    ? String(d.embroideryStockDispatchData.quantityDispatched)
+                    : '',
+                embroideryStockDispatchDate: d.embroideryStockDispatchData?.dispatchDate || new Date().toISOString().split('T')[0],
                 embroideryStockDispatchAttachments: Array.isArray(d.embroideryStockDispatchData?.attachments)
                   ? d.embroideryStockDispatchData.attachments
                   : [],
@@ -1916,6 +2004,14 @@ function OrderManagement() {
                   ? d.embroideryVendorReceivedData.attachments
                   : [],
                 embroideryVendorDispatchedToStaging: d.embroideryVendorDispatchData?.dispatchedToStaging || '',
+                embroideryStagingQtyReceived:
+                  d.embroideryVendorDispatchData?.qtyReceived !== undefined
+                    ? String(d.embroideryVendorDispatchData.qtyReceived)
+                    : '0',
+                embroideryStagingQtyNotReceived:
+                  d.embroideryVendorDispatchData?.qtyNotReceived !== undefined
+                    ? String(d.embroideryVendorDispatchData.qtyNotReceived)
+                    : '0',
                 embroideryVendorDispatchAttachments: Array.isArray(d.embroideryVendorDispatchData?.attachments)
                   ? d.embroideryVendorDispatchData.attachments
                   : [],
@@ -2040,8 +2136,13 @@ function OrderManagement() {
     }
   }, [location.pathname, editId, searchParams.get('mode')]);
 
-  // Fetch leads list for stage and sub-stage table visibility
+  // Fetch leads list for stage and sub-stage table visibility (skip redundant full-list fetch when opening single order form)
   useEffect(() => {
+    if (location.pathname === '/order/create-lead' && leadsList.length > 0) {
+      setLoadingLeads(false);
+      setIsLeadsLoading(false);
+      return;
+    }
     setLoadingLeads((prev) => (leadsList.length === 0 ? true : prev));
     api.get('/api/leads')
       .then((res) => {
@@ -2203,12 +2304,24 @@ function OrderManagement() {
   useEffect(() => {
     if (editId) {
       const activeStages = getCurrentStages();
-      const currentSub = (subStage || orderApprovalData?.subStage || '').toLowerCase().replace(/\s+/g, '-');
+      const fromUrl = searchParams.get('from') || '';
+      const fromSubMatch = fromUrl.match(/\/order\/(?:(?:dtf|embroidery)\/)?(?:sample|partial|complete)\/([a-z0-9-]+)/);
+      const fromSub = fromSubMatch && fromSubMatch[1] ? fromSubMatch[1].toLowerCase() : '';
+      const currentSub = (
+        (fromSub && fromSub !== 'all' ? fromSub : '') ||
+        subStage ||
+        orderApprovalData?.subStage ||
+        ''
+      )
+        .toLowerCase()
+        .replace(/\s+/g, '-');
       if (currentSub) {
         const matched = activeStages.find(s => {
           const sSlug = s.toLowerCase().replace(/\s+/g, '-');
           if (sSlug === currentSub) return true;
           if ((currentSub === 'order' || currentSub === 'new' || currentSub === 'leads') && s === 'Review') return true;
+          if (activeStages === EMBROIDERY_SAMPLE_STAGES && currentSub === 'delivery-pending' && s === 'Ready to Deliver') return true;
+          if (activeStages === EMBROIDERY_SAMPLE_STAGES && (currentSub === 'vendor-dispatch-at-staging-room' || currentSub === 'vendor-dispatch' || currentSub === 'staging-room') && s === 'Received at Staging Room') return true;
           if (activeStages === COMPLETE_STAGES && currentSub === 'dtf-pending' && s === 'Stock') return true;
           if (currentSub === 'completed-orders' && s === 'Customer Support') return true;
           return false;
@@ -2229,9 +2342,14 @@ function OrderManagement() {
         setSelectedStage(currentStages[0]);
       }
     }
-  }, [location.pathname, editId, subStage, orderStage, orderApprovalData?.subStage, orderApprovalData?.orderStage]);
+  }, [location.pathname, location.search, editId, subStage, orderStage, orderApprovalData?.subStage, orderApprovalData?.orderStage, orderApprovalData?.printingType]);
 
   const renderDefinitionBar = () => {
+    const isEmbroideryContext =
+      location.pathname.startsWith('/order/embroidery') ||
+      (searchParams.get('from') || '').startsWith('/order/embroidery') ||
+      isOrderEmbroidery(orderApprovalData);
+    if (isEmbroideryContext) return null;
     const currentDefinition = getActiveDefinition();
     if (!currentDefinition) return null;
 
@@ -2827,16 +2945,16 @@ function OrderManagement() {
     for (let i = 0; i < itemsList.length; i++) {
       const it = itemsList[i];
       const itemVal = (it.item || it.enterItem || '').trim();
+      const hasFabric = (it.fabric || '').trim().length > 0;
       const hasQty = it.quantity !== undefined && it.quantity !== '' && !isNaN(Number(it.quantity)) && Number(it.quantity) > 0;
       const hasPrice = it.pricePerPiece !== undefined && it.pricePerPiece !== '' && !isNaN(Number(it.pricePerPiece)) && Number(it.pricePerPiece) > 0;
       const hasColor = (it.color || '').trim().length > 0;
 
-      if (isCatalogItem(it)) {
+      if (isTshirt(it)) {
         const hasPrintingType = (it.printingType || '').trim().length > 0;
         const needsSubOption = (it.printingType || '').trim() === 'Sublimation';
         const hasSubOption = !needsSubOption || (it.sublimationOption || '').trim().length > 0;
         const hasNeckType = (it.neckType || '').trim().length > 0;
-        const hasFabric = (it.fabric || '').trim().length > 0;
         const hasSize = (it.size || '').trim().length > 0;
 
         if (!itemVal || !hasPrintingType || !hasSubOption || !hasNeckType || !hasFabric || !hasQty || !hasPrice || !hasSize || !hasColor) {
@@ -2847,8 +2965,8 @@ function OrderManagement() {
           return false;
         }
       } else {
-        if (!itemVal || !hasQty || !hasPrice || !hasColor) {
-          alert(`Please fill in all mandatory fields for Item #${i + 1} (Item, Quantity, Price Per Piece, and Color).`);
+        if (!itemVal || !hasFabric || !hasQty || !hasPrice || !hasColor) {
+          alert(`Please fill in all mandatory fields for Item #${i + 1} (Item, Fabric, Quantity, Price Per Piece, and Color).`);
           return false;
         }
       }
@@ -2958,6 +3076,7 @@ function OrderManagement() {
       const res = await api.put(`/api/leads/${editId}`, payload);
       if (res.data?.success) {
         setOrderApprovalData(res.data.data);
+        syncUpdatedLeadInList(res.data.data);
         if (Array.isArray(res.data.data?.items)) {
           setItems(res.data.data.items);
         }
@@ -2996,14 +3115,17 @@ function OrderManagement() {
   };
 
   const handleExecuteStageTransition = async (action) => {
+    if (submittingStageRef.current) return;
     const lead = orderApprovalData;
     if (!lead) return;
     const fromUrl = searchParams.get('from') || '';
     const currentOrderStage = (searchParams.get('stage') || lead.orderStage || 'sample').toLowerCase();
     let currentSub = (lead.subStage || 'order').toLowerCase().replace(/\s+/g, '-');
-    if (fromUrl.includes('/stock-dispatch')) currentSub = 'stock-dispatch';
+    if (fromUrl.includes('/pending-dispatch')) currentSub = 'pending-dispatch';
+    else if (fromUrl.includes('/stock-dispatch')) currentSub = 'stock-dispatch';
     else if (fromUrl.includes('/vendor-received')) currentSub = 'vendor-received';
-    else if (fromUrl.includes('/vendor-dispatch-at-staging-room') || fromUrl.includes('/vendor-dispatch')) currentSub = 'vendor-dispatch-at-staging-room';
+    else if (fromUrl.includes('/received-at-staging-room')) currentSub = 'received-at-staging-room';
+    else if (fromUrl.includes('/vendor-dispatch-at-staging-room') || fromUrl.includes('/vendor-dispatch')) currentSub = 'received-at-staging-room';
     else if (fromUrl.includes('/ready-to-pick-production')) currentSub = 'ready-to-pick-production';
     else if (fromUrl.includes('/ready-to-pick-printing')) currentSub = 'ready-to-pick-printing';
     else if (fromUrl.includes('/customer-approval-awaiting')) currentSub = 'customer-approval-awaiting';
@@ -3026,6 +3148,7 @@ function OrderManagement() {
       return;
     }
 
+    submittingStageRef.current = true;
     setSubmittingStageAction(true);
     try {
       if (currentSub === 'ready-to-pick-production') {
@@ -3063,6 +3186,9 @@ function OrderManagement() {
           });
 
           if (res.data?.success) {
+            if (res.data?.data) {
+              syncUpdatedLeadInList(res.data.data);
+            }
             if (action === 'save') {
               if (res.data?.data) setOrderApprovalData(res.data.data);
               alert(`Stage details for Order #${lead.orderId || 'Order'} saved successfully!`);
@@ -3125,7 +3251,10 @@ function OrderManagement() {
             logAction: 'Printing Line - Printed Garments Handed Over to Packaging',
             logDetails: `Printed garments collected from Printing Line and delivered to Packaging by ${currentUser?.name || 'Alex Rivera'} (Coordinator).`,
           };
-          await api.put(`/api/leads/${lead._id}`, payload);
+          const res = await api.put(`/api/leads/${lead._id}`, payload);
+          if (res.data?.data) {
+            syncUpdatedLeadInList(res.data.data);
+          }
           alert(`Order #${lead.orderId || 'Order'} printed garments picked up from Printing Line and handed over to Packaging!`);
           navigate('/');
           return;
@@ -3153,9 +3282,20 @@ function OrderManagement() {
         toStage = currentOrderStage;
         toSubStage = currentSub;
         if (isEmbLead) {
-          if (currentSub === 'stock-dispatch') {
+          if (currentSub === 'pending-dispatch') {
             stageData = {
-              dispatched: stageForm.embroideryStockDispatched || '',
+              hasPendingReason: stageForm.embroideryPendingReasonFlag || '',
+              reasonDescription: stageForm.embroideryPendingReasonFlag === 'yes' ? (stageForm.embroideryPendingReasonDesc || '').trim() : '',
+              attachments: Array.isArray(stageForm.embroideryPendingDispatchAttachments) ? stageForm.embroideryPendingDispatchAttachments : [],
+              stageStatus: stageForm.embroideryPendingReasonFlag === 'yes' ? 'On Hold' : stageForm.embroideryPendingReasonFlag === 'no' ? 'Complete' : 'Work in Progress',
+              note: stageForm.note,
+            };
+          } else if (currentSub === 'stock-dispatch') {
+            stageData = {
+              modeOfDelivery: stageForm.embroideryStockModeOfDelivery || '',
+              quantityDispatched: stageForm.embroideryStockQuantityDispatched !== '' ? Number(stageForm.embroideryStockQuantityDispatched) : 0,
+              dispatchDate: stageForm.embroideryStockDispatchDate || '',
+              dispatched: stageForm.embroideryStockDispatched || 'yes',
               attachments: Array.isArray(stageForm.embroideryStockDispatchAttachments) ? stageForm.embroideryStockDispatchAttachments : [],
               stageStatus: stageForm.stageStatus || 'Work in Progress',
               note: stageForm.note,
@@ -3163,35 +3303,39 @@ function OrderManagement() {
           } else if (currentSub === 'vendor-received') {
             stageData = {
               received: stageForm.embroideryVendorReceived || '',
+              dispatchedQuantity: Number(lead.embroideryStockDispatchData?.quantityDispatched) || Number(lead.stockTaskData?.sampleDeduction) || Number(lead.totalQuantity) || 0,
               attachments: Array.isArray(stageForm.embroideryVendorReceivedAttachments) ? stageForm.embroideryVendorReceivedAttachments : [],
               stageStatus: stageForm.stageStatus || 'Work in Progress',
               note: stageForm.note,
             };
-          } else if (currentSub === 'vendor-dispatch-at-staging-room' || currentSub === 'vendor-dispatch') {
+          } else if (currentSub === 'received-at-staging-room' || currentSub === 'vendor-dispatch-at-staging-room' || currentSub === 'vendor-dispatch') {
+            const embDispatchedQtySave =
+              Number(lead.embroideryStockDispatchData?.quantityDispatched) ||
+              Number(lead.stockTaskData?.sampleDeduction) ||
+              Number(lead.totalQuantity) ||
+              0;
+            const notRecSave =
+              stageForm.embroideryVendorDispatchedToStaging === 'no'
+                ? Number(stageForm.embroideryStagingQtyNotReceived) || 0
+                : 0;
+            const recSave =
+              stageForm.embroideryVendorDispatchedToStaging === 'yes'
+                ? embDispatchedQtySave
+                : stageForm.embroideryVendorDispatchedToStaging === 'no'
+                  ? Math.max(0, embDispatchedQtySave - notRecSave)
+                  : 0;
             stageData = {
+              qtyReceived: recSave,
+              qtyNotReceived: notRecSave,
               dispatchedToStaging: stageForm.embroideryVendorDispatchedToStaging || '',
               attachments: Array.isArray(stageForm.embroideryVendorDispatchAttachments) ? stageForm.embroideryVendorDispatchAttachments : [],
               stageStatus: stageForm.stageStatus || 'Work in Progress',
               note: stageForm.note,
             };
           } else if (currentSub === 'delivery-pending') {
-            stageData = {
-              courierName: stageForm.completeCourierName || 'Blue Dart Express',
-              trackingNumber: stageForm.completeTrackingNumber || 'AWB-BD-882319',
-              dispatchDate: stageForm.completeDispatchDate || new Date().toISOString().split('T')[0],
-              driverPhone: stageForm.completeDriverPhone || '+91 98765 43210',
-              dispatchComplete: true,
-              note: stageForm.note,
-            };
+            stageData = buildDeliveryPendingStageData(stageForm);
           } else if (currentSub === 'delivered') {
-            stageData = {
-              deliveredDate: stageForm.completeDeliveryDate || new Date().toISOString().split('T')[0],
-              receivedBy: stageForm.completeReceivedBy || lead.clientName || 'Store Manager',
-              recipientContact: stageForm.completeRecipientPhone || lead.phoneNumber || '+91 98110 00000',
-              podNumber: stageForm.completePodNumber || 'POD-99214',
-              deliveryVerified: true,
-              note: stageForm.note,
-            };
+            stageData = buildDeliveredStageData(stageForm);
           } else if (currentSub === 'customer-support') {
             stageData = {
               clientRating: Number(stageForm.completeClientRating) || 5,
@@ -3382,14 +3526,7 @@ function OrderManagement() {
               note: stageForm.note,
             };
           } else if (currentSub === 'delivery-pending') {
-            stageData = {
-              courierName: stageForm.completeCourierName || 'Blue Dart Express',
-              trackingNumber: stageForm.completeTrackingNumber || 'AWB-BD-882319',
-              dispatchDate: stageForm.completeDispatchDate || new Date().toISOString().split('T')[0],
-              driverPhone: stageForm.completeDriverPhone || '+91 98765 43210',
-              dispatchComplete: true,
-              note: stageForm.note,
-            };
+            stageData = buildDeliveryPendingStageData(stageForm);
           } else if (currentSub === 'delivered') {
             stageData = {
               deliveredDate: stageForm.completeDeliveryDate || new Date().toISOString().split('T')[0],
@@ -3399,7 +3536,7 @@ function OrderManagement() {
               deliveryVerified: true,
               note: stageForm.note,
             };
-        } else if (currentSub === 'customer-support') {
+          } else if (currentSub === 'customer-support') {
             stageData = {
               clientRating: Number(stageForm.completeClientRating) || 5,
               supportResolutionStatus: stageForm.completeSupportResolution || 'Delivered & Client Fully Satisfied',
@@ -3410,20 +3547,75 @@ function OrderManagement() {
         }
       } else if (isEmbLead) {
         toStage = currentOrderStage || 'sample';
-        if (currentSub === 'stock-dispatch') {
+        const embDispatchedQty =
+          Number(lead.embroideryStockDispatchData?.quantityDispatched) ||
+          Number(lead.stockTaskData?.sampleDeduction) ||
+          Number(lead.totalQuantity) ||
+          0;
+        const maxEmbOrderQty =
+          Number(lead.totalQuantity) ||
+          (Array.isArray(lead.items) ? lead.items.reduce((s, it) => s + (Number(it.quantity) || 0), 0) : 0) ||
+          0;
+
+        if (currentSub === 'pending-dispatch') {
           if (action === 'submit') {
-            if (stageForm.embroideryStockDispatched === 'no') {
-              alert('Cannot submit order: Stock Dispatch was marked as No. Only Save and Refer Back are available.');
+            if (stageForm.embroideryPendingReasonFlag === 'yes') {
+              alert('Cannot submit order: Reason for Pending is Yes. Only Save and Refer Back are available.');
               setSubmittingStageAction(false);
               return;
             }
-            if (stageForm.embroideryStockDispatched !== 'yes') {
-              alert('Please select Yes/No before submitting Stock Dispatch.');
+            if (stageForm.embroideryPendingReasonFlag !== 'no') {
+              alert('Please select Yes or No for Reason for Pending before submitting.');
+              setSubmittingStageAction(false);
+              return;
+            }
+            toSubStage = 'stock-dispatch';
+            stageData = {
+              hasPendingReason: 'no',
+              reasonDescription: '',
+              clearedAt: new Date(),
+              attachments: Array.isArray(stageForm.embroideryPendingDispatchAttachments) ? stageForm.embroideryPendingDispatchAttachments : [],
+              stageStatus: 'Complete',
+              note: stageForm.note,
+            };
+          } else {
+            toSubStage = 'order';
+            stageData = {
+              hasPendingReason: stageForm.embroideryPendingReasonFlag || '',
+              reasonDescription: (stageForm.embroideryPendingReasonDesc || '').trim(),
+              attachments: Array.isArray(stageForm.embroideryPendingDispatchAttachments) ? stageForm.embroideryPendingDispatchAttachments : [],
+              stageStatus: 'Referred Back',
+              note: stageForm.note,
+            };
+          }
+        } else if (currentSub === 'stock-dispatch') {
+          if (action === 'submit') {
+            const qtyDisp = Number(stageForm.embroideryStockQuantityDispatched);
+            if (!stageForm.embroideryStockModeOfDelivery) {
+              alert('Please select Mode of Delivery before submitting Stock Dispatch.');
+              setSubmittingStageAction(false);
+              return;
+            }
+            if (!qtyDisp || isNaN(qtyDisp) || qtyDisp <= 0) {
+              alert('Please enter a valid Quantity Dispatched greater than 0.');
+              setSubmittingStageAction(false);
+              return;
+            }
+            if (maxEmbOrderQty > 0 && qtyDisp > maxEmbOrderQty) {
+              alert(`Quantity Dispatched (${qtyDisp} pcs) cannot exceed total order quantity (${maxEmbOrderQty} pcs).`);
+              setSubmittingStageAction(false);
+              return;
+            }
+            if (!stageForm.embroideryStockDispatchDate) {
+              alert('Please select Date of Dispatch before submitting Stock Dispatch.');
               setSubmittingStageAction(false);
               return;
             }
             toSubStage = 'vendor-received';
             stageData = {
+              modeOfDelivery: stageForm.embroideryStockModeOfDelivery,
+              quantityDispatched: qtyDisp,
+              dispatchDate: stageForm.embroideryStockDispatchDate,
               dispatched: 'yes',
               dispatchComplete: true,
               dispatchedAt: new Date(),
@@ -3432,8 +3624,11 @@ function OrderManagement() {
               note: stageForm.note,
             };
           } else {
-            toSubStage = 'order';
+            toSubStage = 'pending-dispatch';
             stageData = {
+              modeOfDelivery: stageForm.embroideryStockModeOfDelivery || '',
+              quantityDispatched: stageForm.embroideryStockQuantityDispatched !== '' ? Number(stageForm.embroideryStockQuantityDispatched) : 0,
+              dispatchDate: stageForm.embroideryStockDispatchDate || '',
               dispatched: stageForm.embroideryStockDispatched || '',
               attachments: Array.isArray(stageForm.embroideryStockDispatchAttachments) ? stageForm.embroideryStockDispatchAttachments : [],
               stageStatus: 'Referred Back',
@@ -3442,58 +3637,72 @@ function OrderManagement() {
           }
         } else if (currentSub === 'vendor-received') {
           if (action === 'submit') {
-            if (stageForm.embroideryVendorReceived === 'no') {
-              alert('Cannot submit order: Vendor Received was marked as No. Only Save and Refer Back are available.');
+            if (stageForm.embroideryVendorReceived !== 'yes' && stageForm.embroideryVendorReceived !== 'no') {
+              alert(`Please select Yes or No for "${embDispatchedQty} numbers of quantity received?" before submitting.`);
               setSubmittingStageAction(false);
               return;
             }
-            if (stageForm.embroideryVendorReceived !== 'yes') {
-              alert('Please select Yes/No before submitting Vendor Received.');
+            if (stageForm.embroideryVendorReceived === 'no' && !stageForm.note.trim()) {
+              alert('Please enter a mandatory remark explaining why the dispatched quantity was not received.');
               setSubmittingStageAction(false);
               return;
             }
-            toSubStage = 'vendor-dispatch-at-staging-room';
+            toSubStage = 'received-at-staging-room';
             stageData = {
-              received: 'yes',
+              received: stageForm.embroideryVendorReceived,
+              dispatchedQuantity: embDispatchedQty,
               receivedComplete: true,
               receivedAt: new Date(),
               attachments: Array.isArray(stageForm.embroideryVendorReceivedAttachments) ? stageForm.embroideryVendorReceivedAttachments : [],
-              stageStatus: 'Complete',
+              stageStatus: stageForm.embroideryVendorReceived === 'no' ? 'On Hold' : 'Complete',
               note: stageForm.note,
             };
           } else {
             toSubStage = 'stock-dispatch';
             stageData = {
               received: stageForm.embroideryVendorReceived || '',
+              dispatchedQuantity: embDispatchedQty,
               attachments: Array.isArray(stageForm.embroideryVendorReceivedAttachments) ? stageForm.embroideryVendorReceivedAttachments : [],
               stageStatus: 'Referred Back',
               note: stageForm.note,
             };
           }
-        } else if (currentSub === 'vendor-dispatch-at-staging-room' || currentSub === 'vendor-dispatch') {
+        } else if (currentSub === 'received-at-staging-room' || currentSub === 'vendor-dispatch-at-staging-room' || currentSub === 'vendor-dispatch') {
           if (action === 'submit') {
-            if (stageForm.embroideryVendorDispatchedToStaging === 'no') {
-              alert('Cannot submit order: Vendor Dispatch at Staging Room was marked as No. Only Save and Refer Back are available.');
+            if (stageForm.embroideryVendorDispatchedToStaging !== 'yes' && stageForm.embroideryVendorDispatchedToStaging !== 'no') {
+              alert(`Please select Yes or No for Number of Quantity Received (${embDispatchedQty}) before submitting.`);
               setSubmittingStageAction(false);
               return;
             }
-            if (stageForm.embroideryVendorDispatchedToStaging !== 'yes') {
-              alert('Please select Yes/No before submitting Vendor Dispatch at Staging Room.');
+            const qtyNotRec =
+              stageForm.embroideryVendorDispatchedToStaging === 'no'
+                ? Number(stageForm.embroideryStagingQtyNotReceived)
+                : 0;
+            if (
+              stageForm.embroideryVendorDispatchedToStaging === 'no' &&
+              (stageForm.embroideryStagingQtyNotReceived === '' || isNaN(qtyNotRec) || qtyNotRec < 0)
+            ) {
+              alert('Please enter a valid Quantity Not Received (0 or greater).');
               setSubmittingStageAction(false);
               return;
             }
+            const qtyRec = Math.max(0, embDispatchedQty - qtyNotRec);
             toSubStage = 'delivery-pending';
             stageData = {
-              dispatchedToStaging: 'yes',
+              qtyReceived: qtyRec,
+              qtyNotReceived: qtyNotRec,
+              dispatchedToStaging: stageForm.embroideryVendorDispatchedToStaging,
               stagingReady: true,
               receivedAtStagingAt: new Date(),
               attachments: Array.isArray(stageForm.embroideryVendorDispatchAttachments) ? stageForm.embroideryVendorDispatchAttachments : [],
-              stageStatus: 'Complete',
+              stageStatus: stageForm.embroideryVendorDispatchedToStaging === 'no' ? 'On Hold' : 'Complete',
               note: stageForm.note,
             };
           } else {
             toSubStage = 'vendor-received';
             stageData = {
+              qtyReceived: Number(stageForm.embroideryStagingQtyReceived) || 0,
+              qtyNotReceived: Number(stageForm.embroideryStagingQtyNotReceived) || 0,
               dispatchedToStaging: stageForm.embroideryVendorDispatchedToStaging || '',
               attachments: Array.isArray(stageForm.embroideryVendorDispatchAttachments) ? stageForm.embroideryVendorDispatchAttachments : [],
               stageStatus: 'Referred Back',
@@ -3503,28 +3712,14 @@ function OrderManagement() {
         } else if (currentSub === 'delivery-pending') {
           if (action === 'submit') {
             toSubStage = 'delivered';
-            stageData = {
-              courierName: stageForm.completeCourierName || 'Blue Dart Express',
-              trackingNumber: stageForm.completeTrackingNumber || 'AWB-BD-882319',
-              dispatchDate: stageForm.completeDispatchDate || new Date().toISOString().split('T')[0],
-              driverPhone: stageForm.completeDriverPhone || '+91 98765 43210',
-              dispatchComplete: true,
-              note: stageForm.note,
-            };
+            stageData = buildDeliveryPendingStageData(stageForm);
           } else {
-            toSubStage = 'vendor-dispatch-at-staging-room';
+            toSubStage = 'received-at-staging-room';
           }
         } else if (currentSub === 'delivered') {
           if (action === 'submit') {
             toSubStage = 'customer-support';
-            stageData = {
-              deliveredDate: stageForm.completeDeliveryDate || new Date().toISOString().split('T')[0],
-              receivedBy: stageForm.completeReceivedBy || lead.clientName || 'Store Manager',
-              recipientContact: stageForm.completeRecipientPhone || lead.phoneNumber || '+91 98110 00000',
-              podNumber: stageForm.completePodNumber || 'POD-99214',
-              deliveryVerified: true,
-              note: stageForm.note,
-            };
+            stageData = buildDeliveredStageData(stageForm);
           } else {
             toSubStage = 'delivery-pending';
           }
@@ -4086,28 +4281,14 @@ function OrderManagement() {
         } else if (currentSub === 'delivery-pending') {
           if (action === 'submit') {
             toSubStage = 'delivered';
-            stageData = {
-              courierName: stageForm.completeCourierName || 'Blue Dart Express',
-              trackingNumber: stageForm.completeTrackingNumber || 'AWB-BD-882319',
-              dispatchDate: stageForm.completeDispatchDate || new Date().toISOString().split('T')[0],
-              driverPhone: stageForm.completeDriverPhone || '+91 98765 43210',
-              dispatchComplete: true,
-              note: stageForm.note,
-            };
+            stageData = buildDeliveryPendingStageData(stageForm);
           } else {
             toSubStage = 'staging-room';
           }
         } else if (currentSub === 'delivered') {
           if (action === 'submit') {
             toSubStage = 'customer-support';
-            stageData = {
-              deliveredDate: stageForm.completeDeliveryDate || new Date().toISOString().split('T')[0],
-              receivedBy: stageForm.completeReceivedBy || lead.clientName || 'Store Manager',
-              recipientContact: stageForm.completeRecipientPhone || lead.phoneNumber || '+91 98110 00000',
-              podNumber: stageForm.completePodNumber || 'POD-99214',
-              deliveryVerified: true,
-              note: stageForm.note,
-            };
+            stageData = buildDeliveredStageData(stageForm);
           } else {
             toSubStage = 'delivery-pending';
           }
@@ -4146,6 +4327,9 @@ function OrderManagement() {
 
       const res = await api.patch(`/api/leads/${lead._id}/stage-transition`, payload);
       if (res.data?.success) {
+        if (res.data?.data) {
+          syncUpdatedLeadInList(res.data.data);
+        }
         if (action === 'save') {
           if (res.data?.data) {
             setOrderApprovalData(res.data.data);
@@ -4193,6 +4377,7 @@ function OrderManagement() {
       console.error('Error transitioning stage:', err);
       alert('Failed to update stage: ' + (err.response?.data?.message || err.message));
     } finally {
+      submittingStageRef.current = false;
       setSubmittingStageAction(false);
     }
   };
@@ -4335,9 +4520,11 @@ function OrderManagement() {
     const currentOrderStage = (searchParams.get('stage') || (urlStageMatch ? urlStageMatch[1] : null) || orderApprovalData.orderStage || 'sample').toLowerCase();
     const currentSub = (orderApprovalData.subStage || 'order').toLowerCase().replace(/\s+/g, '-');
     let activeSub = fromSub || currentSub;
-    if (fromUrl.includes('/stock-dispatch')) activeSub = 'stock-dispatch';
+    if (fromUrl.includes('/pending-dispatch')) activeSub = 'pending-dispatch';
+    else if (fromUrl.includes('/stock-dispatch')) activeSub = 'stock-dispatch';
     else if (fromUrl.includes('/vendor-received')) activeSub = 'vendor-received';
-    else if (fromUrl.includes('/vendor-dispatch-at-staging-room') || fromUrl.includes('/vendor-dispatch')) activeSub = 'vendor-dispatch-at-staging-room';
+    else if (fromUrl.includes('/received-at-staging-room')) activeSub = 'received-at-staging-room';
+    else if (fromUrl.includes('/vendor-dispatch-at-staging-room') || fromUrl.includes('/vendor-dispatch')) activeSub = 'received-at-staging-room';
     else if (fromUrl.includes('/ready-to-pick-production')) activeSub = 'ready-to-pick-production';
     else if (fromUrl.includes('/ready-to-pick-printing')) activeSub = 'ready-to-pick-printing';
     else if (fromUrl.includes('/customer-approval-awaiting')) activeSub = 'customer-approval-awaiting';
@@ -4358,9 +4545,10 @@ function OrderManagement() {
     const isPickProduction = activeSub === 'ready-to-pick-production' || activeSub === 'ready-to-pick-prod';
 
     // Embroidery sub-stages
+    const isEmbroideryPendingDispatch = isEmbroideryOrder && activeSub === 'pending-dispatch';
     const isEmbroideryStockDispatch = isEmbroideryOrder && activeSub === 'stock-dispatch';
     const isEmbroideryVendorReceived = isEmbroideryOrder && activeSub === 'vendor-received';
-    const isEmbroideryVendorDispatch = isEmbroideryOrder && (activeSub === 'vendor-dispatch-at-staging-room' || activeSub === 'vendor-dispatch');
+    const isEmbroideryVendorDispatch = isEmbroideryOrder && (activeSub === 'received-at-staging-room' || activeSub === 'vendor-dispatch-at-staging-room' || activeSub === 'vendor-dispatch');
 
     // Sample sub-stages
     const isSampleDtfPending = !isEmbroideryOrder && currentOrderStage === 'sample' && activeSub === 'dtf-pending';
@@ -4400,7 +4588,7 @@ function OrderManagement() {
 
     const isRecognizedWorkflowStage = Boolean(
       isPickProduction ||
-      isEmbroideryStockDispatch || isEmbroideryVendorReceived || isEmbroideryVendorDispatch ||
+      isEmbroideryPendingDispatch || isEmbroideryStockDispatch || isEmbroideryVendorReceived || isEmbroideryVendorDispatch ||
       isSampleDtfPending || isSampleStock || isSampleReadyToPick || isSamplePrinting || isSampleReadyToPickup || isSampleStagingGround || isSampleCustomerApproval ||
       isPartialDtfPending || isPartialStock || isPartialPrinting || isPartialQualityCheck || isPartialPackaging || isPartialReadyToPickup || isPartialStagingRoom || isPartialPaymentConfirmation ||
       isCompleteDtfPending || isCompleteStock || isCompletePrinting || isCompleteQualityCheck || isCompletePackaging || isCompleteReadyToPickup || isCompleteStagingRoom || isCompleteDeliveryPending || isCompleteDelivered || isCompleteCustomerSupport ||
@@ -4408,7 +4596,7 @@ function OrderManagement() {
     );
 
     const isFromPrintingOnwards = Boolean(
-      isEmbroideryStockDispatch || isEmbroideryVendorReceived || isEmbroideryVendorDispatch ||
+      isEmbroideryPendingDispatch || isEmbroideryStockDispatch || isEmbroideryVendorReceived || isEmbroideryVendorDispatch ||
       isSamplePrinting || isSampleReadyToPickup || isSampleStagingGround || isSampleCustomerApproval ||
       isPartialPrinting || isPartialQualityCheck || isPartialPackaging || isPartialReadyToPickup || isPartialStagingRoom || isPartialPaymentConfirmation ||
       isCompletePrinting || isCompleteQualityCheck || isCompletePackaging || isCompleteReadyToPickup || isCompleteStagingRoom || isCompleteDeliveryPending || isCompleteDelivered || isCompleteCustomerSupport
@@ -4420,9 +4608,10 @@ function OrderManagement() {
 
     const isCurrentStageApproved = Boolean(
       // Embroidery
-      (isEmbroideryOrder && activeSub === 'stock-dispatch' && (orderApprovalData.embroideryStockDispatchData?.dispatchComplete || ['vendor-received', 'vendor-dispatch-at-staging-room', 'vendor-dispatch', 'delivery-pending', 'delivered', 'customer-support'].includes(currentSub))) ||
-      (isEmbroideryOrder && activeSub === 'vendor-received' && (orderApprovalData.embroideryVendorReceivedData?.receivedComplete || ['vendor-dispatch-at-staging-room', 'vendor-dispatch', 'delivery-pending', 'delivered', 'customer-support'].includes(currentSub))) ||
-      (isEmbroideryOrder && (activeSub === 'vendor-dispatch-at-staging-room' || activeSub === 'vendor-dispatch') && (orderApprovalData.embroideryVendorDispatchData?.stagingReady || ['delivery-pending', 'delivered', 'customer-support'].includes(currentSub))) ||
+      (isEmbroideryOrder && activeSub === 'pending-dispatch' && (orderApprovalData.embroideryPendingDispatchData?.hasPendingReason === 'no' || ['stock-dispatch', 'vendor-received', 'received-at-staging-room', 'vendor-dispatch-at-staging-room', 'vendor-dispatch', 'delivery-pending', 'delivered', 'customer-support'].includes(currentSub))) ||
+      (isEmbroideryOrder && activeSub === 'stock-dispatch' && (orderApprovalData.embroideryStockDispatchData?.dispatchComplete || ['vendor-received', 'received-at-staging-room', 'vendor-dispatch-at-staging-room', 'vendor-dispatch', 'delivery-pending', 'delivered', 'customer-support'].includes(currentSub))) ||
+      (isEmbroideryOrder && activeSub === 'vendor-received' && (orderApprovalData.embroideryVendorReceivedData?.receivedComplete || ['received-at-staging-room', 'vendor-dispatch-at-staging-room', 'vendor-dispatch', 'delivery-pending', 'delivered', 'customer-support'].includes(currentSub))) ||
+      (isEmbroideryOrder && (activeSub === 'received-at-staging-room' || activeSub === 'vendor-dispatch-at-staging-room' || activeSub === 'vendor-dispatch') && (orderApprovalData.embroideryVendorDispatchData?.stagingReady || ['delivery-pending', 'delivered', 'customer-support'].includes(currentSub))) ||
       (isEmbroideryOrder && activeSub === 'delivery-pending' && (Boolean(orderApprovalData.completeDeliveryPendingData?.dispatchComplete) || ['delivered', 'customer-support'].includes(currentSub))) ||
       (isEmbroideryOrder && activeSub === 'delivered' && (Boolean(orderApprovalData.completeDeliveredData?.deliveryVerified) || currentSub === 'customer-support')) ||
       (isEmbroideryOrder && activeSub === 'customer-support' && Boolean(orderApprovalData.completeCustomerSupportData?.orderFulfilled || orderApprovalData.isCompleted || orderApprovalData.approvalStatus === 'Completed')) ||
@@ -4469,15 +4658,16 @@ function OrderManagement() {
         stageTitle = currentOrderStage === 'sample'
           ? 'From Printing'
           : currentOrderStage === 'complete'
-          ? 'From Packaging to Ready to Deliver'
-          : 'From Packaging';
+            ? 'From Packaging to Ready to Deliver'
+            : 'From Packaging';
       } else {
         stageTitle = 'Ready to Pick Up';
       }
     }
+    else if (activeSub === 'pending-dispatch') stageTitle = 'Pending Dispatch';
     else if (activeSub === 'stock-dispatch') stageTitle = 'Stock Dispatch';
     else if (activeSub === 'vendor-received') stageTitle = 'Vendor Received';
-    else if (activeSub === 'vendor-dispatch-at-staging-room' || activeSub === 'vendor-dispatch') stageTitle = 'Vendor Dispatch at Staging Room';
+    else if (activeSub === 'received-at-staging-room' || activeSub === 'vendor-dispatch-at-staging-room' || activeSub === 'vendor-dispatch') stageTitle = 'Received at Staging Room';
     else if (activeSub === 'staging-ground' || activeSub === 'staging-room') stageTitle = 'Staging Room';
     else if (activeSub === 'customer-approval-awaiting') stageTitle = 'Customer Approval';
     else if (activeSub === 'quality-check') stageTitle = 'Quality Check';
@@ -4528,18 +4718,18 @@ function OrderManagement() {
         Number(orderApprovalData.customerApprovalData?.partialQuantity) ||
         1)
       : isCompleteReadyToPickup
-      ? (Number(orderApprovalData.completePackagingData?.totalUnitsPacked) ||
-        Number(orderApprovalData.completePrintingData?.printedCount) ||
-        Number(orderApprovalData.stockTaskData?.batchQuantity) ||
-        Number(orderApprovalData.totalQuantity) ||
-        1)
-      : (orderApprovalData.printingStageData?.readyToPickupCount !== undefined
-        ? Number(orderApprovalData.printingStageData.readyToPickupCount)
-        : (orderApprovalData.printingStageData?.printedCount !== undefined
-          ? Number(orderApprovalData.printingStageData.printedCount)
-          : (orderApprovalData.printingStageData?.receivedCount !== undefined
-            ? Number(orderApprovalData.printingStageData.receivedCount)
-            : stockSampleCount || 1)));
+        ? (Number(orderApprovalData.completePackagingData?.totalUnitsPacked) ||
+          Number(orderApprovalData.completePrintingData?.printedCount) ||
+          Number(orderApprovalData.stockTaskData?.batchQuantity) ||
+          Number(orderApprovalData.totalQuantity) ||
+          1)
+        : (orderApprovalData.printingStageData?.readyToPickupCount !== undefined
+          ? Number(orderApprovalData.printingStageData.readyToPickupCount)
+          : (orderApprovalData.printingStageData?.printedCount !== undefined
+            ? Number(orderApprovalData.printingStageData.printedCount)
+            : (orderApprovalData.printingStageData?.receivedCount !== undefined
+              ? Number(orderApprovalData.printingStageData.receivedCount)
+              : stockSampleCount || 1)));
 
     const readyToPickSampleCount = orderApprovalData.sampleReadyToPickUpData?.stagingCount !== undefined
       ? Number(orderApprovalData.sampleReadyToPickUpData.stagingCount)
@@ -5510,8 +5700,8 @@ function OrderManagement() {
                   {isCompleteReadyToPickup && isCoordinator
                     ? 'From Packaging to Ready to Deliver'
                     : isPartialReadyToPickup && isCoordinator
-                    ? 'From Packaging to Staging Room'
-                    : 'Ready to Pick Up'}
+                      ? 'From Packaging to Staging Room'
+                      : 'Ready to Pick Up'}
                 </h4>
               </div>
 
@@ -6729,18 +6919,18 @@ function OrderManagement() {
             </div>
           )}
 
-          {/* EMBROIDERY -> STOCK DISPATCH */}
-          {isEmbroideryStockDispatch && (
+          {/* EMBROIDERY -> PENDING DISPATCH */}
+          {isEmbroideryPendingDispatch && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                 <div style={{ fontWeight: 700, fontSize: '14px', color: '#1e293b', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <CheckCircle size={16} color="#059669" /> Verified Data from Embroidery Staging Room (Stock Room)
+                  <CheckCircle size={16} color="#059669" /> Verified Data from Embroidery Staging Room &amp; Coordinator
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', fontSize: '13px', color: '#334155' }}>
                   <div>Sample / Stock Received Correct: <strong style={{ color: orderApprovalData.stockTaskData?.stagingSampleCorrect === 'no' ? '#dc2626' : '#059669' }}>{orderApprovalData.stockTaskData?.stagingSampleCorrect === 'no' ? 'No' : 'Yes'}</strong></div>
                   <div>Allocated Quantity: <strong>{stockSampleCount} pcs</strong></div>
                   <div>Approved By: <strong>{orderApprovalData.stockApproval?.author || 'Elena Rostova'}</strong></div>
-                  <div>Approval Date: <strong>{orderApprovalData.stockApproval?.updatedAt ? new Date(orderApprovalData.stockApproval.updatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Recently Cleared'}</strong></div>
+                  <div>Handover By: <strong>{orderApprovalData.stockHandoverBy || 'Coordinator'}</strong></div>
                 </div>
                 {(orderApprovalData.stockTaskData?.note || orderApprovalData.stockApproval?.note) && (
                   <div style={{ fontSize: '12.5px', color: '#334155', background: '#ffffff', padding: '8px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', marginTop: '10px' }}>
@@ -6751,40 +6941,87 @@ function OrderManagement() {
 
               <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                 <div className="form-field">
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                    Stock Dispatched to Vendor? <span style={{ color: '#ef4444' }}>*</span>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '8px' }}>
+                    Reason for Pending? <span style={{ color: '#ef4444' }}>*</span>
                   </label>
-                  <select
-                    id="select-embroidery-stock-dispatched"
-                    value={stageForm.embroideryStockDispatched || ''}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setStageForm((prev) => ({
-                        ...prev,
-                        embroideryStockDispatched: val,
-                        stageStatus: val === 'no' ? 'On Hold' : val === 'yes' ? 'Complete' : 'Work in Progress',
-                      }));
-                    }}
-                    style={{
-                      width: '100%',
-                      maxWidth: '320px',
-                      padding: '9px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid #cbd5e1',
-                      background: '#ffffff',
-                      fontSize: '13.5px',
-                      fontWeight: 600,
-                      color: '#0f172a',
-                      cursor: 'pointer',
-                      outline: 'none',
-                      boxSizing: 'border-box',
-                    }}
-                  >
-                    <option value="">Select...</option>
-                    <option value="yes">Yes</option>
-                    <option value="no">No</option>
-                  </select>
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      id="btn-emb-pending-yes"
+                      onClick={() =>
+                        setStageForm((prev) => ({
+                          ...prev,
+                          embroideryPendingReasonFlag: 'yes',
+                          stageStatus: 'On Hold',
+                        }))
+                      }
+                      style={{
+                        padding: '8px 22px',
+                        borderRadius: '8px',
+                        fontSize: '13.5px',
+                        fontWeight: 600,
+                        border: stageForm.embroideryPendingReasonFlag === 'yes' ? '2px solid #dc2626' : '1px solid #cbd5e1',
+                        background: stageForm.embroideryPendingReasonFlag === 'yes' ? '#fef2f2' : '#ffffff',
+                        color: stageForm.embroideryPendingReasonFlag === 'yes' ? '#dc2626' : '#0f172a',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Yes
+                    </button>
+                    <button
+                      type="button"
+                      id="btn-emb-pending-no"
+                      onClick={() =>
+                        setStageForm((prev) => ({
+                          ...prev,
+                          embroideryPendingReasonFlag: 'no',
+                          stageStatus: 'Complete',
+                        }))
+                      }
+                      style={{
+                        padding: '8px 22px',
+                        borderRadius: '8px',
+                        fontSize: '13.5px',
+                        fontWeight: 600,
+                        border: stageForm.embroideryPendingReasonFlag === 'no' ? '2px solid #059669' : '1px solid #cbd5e1',
+                        background: stageForm.embroideryPendingReasonFlag === 'no' ? '#ecfdf5' : '#ffffff',
+                        color: stageForm.embroideryPendingReasonFlag === 'no' ? '#059669' : '#0f172a',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      No
+                    </button>
+                  </div>
                 </div>
+
+                {stageForm.embroideryPendingReasonFlag === 'yes' && (
+                  <div style={{ marginTop: '14px' }}>
+                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
+                      Reason / Description for Pending <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+                    <textarea
+                      id="textarea-emb-pending-reason"
+                      rows={3}
+                      placeholder="Describe why the dispatch is pending..."
+                      value={stageForm.embroideryPendingReasonDesc || ''}
+                      onChange={(e) => setStageForm({ ...stageForm, embroideryPendingReasonDesc: e.target.value })}
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid #cbd5e1',
+                        fontSize: '13.5px',
+                        color: '#0f172a',
+                        background: '#ffffff',
+                        resize: 'vertical',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                    <p style={{ margin: '6px 0 0', fontSize: '12px', color: '#b45309', fontWeight: 600 }}>
+                      Reason for Pending is Yes — you can Save this order, Submit is disabled until set to No.
+                    </p>
+                  </div>
+                )}
 
                 <StageAttachmentField
                   showPrevious={true}
@@ -6795,19 +7032,19 @@ function OrderManagement() {
                     'stagingRoom'
                   )}
                   showUpload={true}
-                  attachments={stageForm.embroideryStockDispatchAttachments || []}
-                  uploadLabel="Stock Dispatch Attachments (Optional):"
-                  inputId="embStockDispatchUploadInput"
+                  attachments={stageForm.embroideryPendingDispatchAttachments || []}
+                  uploadLabel="Pending Dispatch Attachments (Optional):"
+                  inputId="embPendingDispatchUploadInput"
                   onAddFiles={(files) =>
                     setStageForm((prev) => ({
                       ...prev,
-                      embroideryStockDispatchAttachments: [...(prev.embroideryStockDispatchAttachments || []), ...files],
+                      embroideryPendingDispatchAttachments: [...(prev.embroideryPendingDispatchAttachments || []), ...files],
                     }))
                   }
                   onRemoveFile={(idx) =>
                     setStageForm((prev) => ({
                       ...prev,
-                      embroideryStockDispatchAttachments: (prev.embroideryStockDispatchAttachments || []).filter((_, i) => i !== idx),
+                      embroideryPendingDispatchAttachments: (prev.embroideryPendingDispatchAttachments || []).filter((_, i) => i !== idx),
                     }))
                   }
                   onPreview={openAttachmentPreview}
@@ -6815,188 +7052,418 @@ function OrderManagement() {
               </div>
             </div>
           )}
+
+          {/* EMBROIDERY -> STOCK DISPATCH */}
+          {isEmbroideryStockDispatch && (() => {
+            const maxEmbOrderQty =
+              Number(orderApprovalData.totalQuantity) ||
+              (Array.isArray(orderApprovalData.items)
+                ? orderApprovalData.items.reduce((s, it) => s + (Number(it.quantity) || 0), 0)
+                : 0) ||
+              0;
+            const qtyDispVal = stageForm.embroideryStockQuantityDispatched;
+            const isQtyExceeded = maxEmbOrderQty > 0 && qtyDispVal !== '' && Number(qtyDispVal) > maxEmbOrderQty;
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ fontWeight: 700, fontSize: '14px', color: '#1e293b', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <CheckCircle size={16} color="#059669" /> Verified Data from Pending Dispatch
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', fontSize: '13px', color: '#334155' }}>
+                    <div>Pending Reason: <strong style={{ color: '#059669' }}>No (Cleared for Dispatch)</strong></div>
+                    <div>Total Order Quantity: <strong>{maxEmbOrderQty || stockSampleCount} pcs</strong></div>
+                    <div>Stock Allocated: <strong>{stockSampleCount} pcs</strong></div>
+                  </div>
+                  {orderApprovalData.embroideryPendingDispatchData?.note && (
+                    <div style={{ fontSize: '12.5px', color: '#334155', background: '#ffffff', padding: '8px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', marginTop: '10px' }}>
+                      <strong>Pending Dispatch Remarks:</strong> &ldquo;{orderApprovalData.embroideryPendingDispatchData.note}&rdquo;
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
+                    <div className="form-field">
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
+                        Mode of Delivery <span style={{ color: '#ef4444' }}>*</span>
+                      </label>
+                      <select
+                        id="select-embroidery-mode-of-delivery"
+                        value={stageForm.embroideryStockModeOfDelivery || ''}
+                        onChange={(e) => setStageForm({ ...stageForm, embroideryStockModeOfDelivery: e.target.value })}
+                        style={{
+                          width: '100%',
+                          padding: '9px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          fontSize: '13.5px',
+                          fontWeight: 500,
+                          color: '#0f172a',
+                          boxSizing: 'border-box',
+                        }}
+                      >
+                        <option value="">Select mode...</option>
+                        <option value="cash on delivery">Cash on Delivery</option>
+                        <option value="transportation">Transportation</option>
+                        <option value="courier">Courier</option>
+                        <option value="self pick up">Self Pick up</option>
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
+                        Quantity Dispatched {maxEmbOrderQty > 0 ? `(Max: ${maxEmbOrderQty} pcs)` : ''} <span style={{ color: '#ef4444' }}>*</span>
+                      </label>
+                      <input
+                        id="input-embroidery-qty-dispatched"
+                        type="number"
+                        min="1"
+                        max={maxEmbOrderQty > 0 ? maxEmbOrderQty : undefined}
+                        placeholder="Enter dispatched quantity..."
+                        value={stageForm.embroideryStockQuantityDispatched}
+                        onChange={(e) => setStageForm({ ...stageForm, embroideryStockQuantityDispatched: e.target.value })}
+                        style={{
+                          width: '100%',
+                          padding: '9px 12px',
+                          borderRadius: '8px',
+                          border: isQtyExceeded ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          fontSize: '13.5px',
+                          color: '#0f172a',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                      {isQtyExceeded && (
+                        <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#dc2626', fontWeight: 600 }}>
+                          Cannot exceed total order quantity ({maxEmbOrderQty} pcs).
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="form-field">
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
+                        Date of Dispatch <span style={{ color: '#ef4444' }}>*</span>
+                      </label>
+                      <input
+                        id="input-embroidery-dispatch-date"
+                        type="date"
+                        value={stageForm.embroideryStockDispatchDate || ''}
+                        onChange={(e) => setStageForm({ ...stageForm, embroideryStockDispatchDate: e.target.value })}
+                        style={{
+                          width: '100%',
+                          padding: '9px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          fontSize: '13.5px',
+                          color: '#0f172a',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <StageAttachmentField
+                    showPrevious={true}
+                    previousLabel="Attachments from Pending Dispatch:"
+                    previousAttachments={orderApprovalData.embroideryPendingDispatchData?.attachments || []}
+                    showUpload={true}
+                    attachments={stageForm.embroideryStockDispatchAttachments || []}
+                    uploadLabel="Stock Dispatch Attachments (Optional):"
+                    inputId="embStockDispatchUploadInput"
+                    onAddFiles={(files) =>
+                      setStageForm((prev) => ({
+                        ...prev,
+                        embroideryStockDispatchAttachments: [...(prev.embroideryStockDispatchAttachments || []), ...files],
+                      }))
+                    }
+                    onRemoveFile={(idx) =>
+                      setStageForm((prev) => ({
+                        ...prev,
+                        embroideryStockDispatchAttachments: (prev.embroideryStockDispatchAttachments || []).filter((_, i) => i !== idx),
+                      }))
+                    }
+                    onPreview={openAttachmentPreview}
+                  />
+                </div>
+              </div>
+            );
+          })()}
 
           {/* EMBROIDERY -> VENDOR RECEIVED */}
-          {isEmbroideryVendorReceived && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                <div style={{ fontWeight: 700, fontSize: '14px', color: '#1e293b', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <CheckCircle size={16} color="#059669" /> Verified Data from Stock Dispatch
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px', fontSize: '13px', color: '#334155' }}>
-                  <div>Stock Dispatched to Vendor: <strong style={{ color: '#059669' }}>Yes</strong></div>
-                  <div>Allocated Quantity: <strong>{stockSampleCount} pcs</strong></div>
-                </div>
-                {orderApprovalData.embroideryStockDispatchData?.note && (
-                  <div style={{ fontSize: '12.5px', color: '#334155', background: '#ffffff', padding: '8px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', marginTop: '10px' }}>
-                    <strong>Stock Dispatch Remarks:</strong> &ldquo;{orderApprovalData.embroideryStockDispatchData.note}&rdquo;
-                  </div>
-                )}
-              </div>
+          {isEmbroideryVendorReceived && (() => {
+            const dispatchedQty =
+              Number(orderApprovalData.embroideryStockDispatchData?.quantityDispatched) ||
+              stockSampleCount ||
+              Number(orderApprovalData.totalQuantity) ||
+              0;
 
-              <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                <div className="form-field">
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                    Items Received by Vendor? <span style={{ color: '#ef4444' }}>*</span>
-                  </label>
-                  <select
-                    id="select-embroidery-vendor-received"
-                    value={stageForm.embroideryVendorReceived || ''}
-                    onChange={(e) => {
-                      const val = e.target.value;
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ fontWeight: 700, fontSize: '14px', color: '#1e293b', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <CheckCircle size={16} color="#059669" /> Verified Data from Stock Dispatch
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px', fontSize: '13px', color: '#334155' }}>
+                    <div>Mode of Delivery: <strong style={{ textTransform: 'capitalize' }}>{orderApprovalData.embroideryStockDispatchData?.modeOfDelivery || '-'}</strong></div>
+                    <div>Quantity Dispatched: <strong>{dispatchedQty} pcs</strong></div>
+                    <div>Date of Dispatch: <strong>{orderApprovalData.embroideryStockDispatchData?.dispatchDate || '-'}</strong></div>
+                  </div>
+                  {orderApprovalData.embroideryStockDispatchData?.note && (
+                    <div style={{ fontSize: '12.5px', color: '#334155', background: '#ffffff', padding: '8px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', marginTop: '10px' }}>
+                      <strong>Stock Dispatch Remarks:</strong> &ldquo;{orderApprovalData.embroideryStockDispatchData.note}&rdquo;
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <div className="form-field">
+                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '8px' }}>
+                      {dispatchedQty} numbers of quantity received? <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        id="btn-emb-vendor-received-yes"
+                        onClick={() =>
+                          setStageForm((prev) => ({
+                            ...prev,
+                            embroideryVendorReceived: 'yes',
+                            stageStatus: 'Complete',
+                          }))
+                        }
+                        style={{
+                          padding: '8px 22px',
+                          borderRadius: '8px',
+                          fontSize: '13.5px',
+                          fontWeight: 600,
+                          border: stageForm.embroideryVendorReceived === 'yes' ? '2px solid #059669' : '1px solid #cbd5e1',
+                          background: stageForm.embroideryVendorReceived === 'yes' ? '#ecfdf5' : '#ffffff',
+                          color: stageForm.embroideryVendorReceived === 'yes' ? '#059669' : '#0f172a',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Yes
+                      </button>
+                      <button
+                        type="button"
+                        id="btn-emb-vendor-received-no"
+                        onClick={() =>
+                          setStageForm((prev) => ({
+                            ...prev,
+                            embroideryVendorReceived: 'no',
+                            stageStatus: 'On Hold',
+                          }))
+                        }
+                        style={{
+                          padding: '8px 22px',
+                          borderRadius: '8px',
+                          fontSize: '13.5px',
+                          fontWeight: 600,
+                          border: stageForm.embroideryVendorReceived === 'no' ? '2px solid #dc2626' : '1px solid #cbd5e1',
+                          background: stageForm.embroideryVendorReceived === 'no' ? '#fef2f2' : '#ffffff',
+                          color: stageForm.embroideryVendorReceived === 'no' ? '#dc2626' : '#0f172a',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        No
+                      </button>
+                    </div>
+                    {stageForm.embroideryVendorReceived === 'no' && (
+                      <p style={{ margin: '8px 0 0', fontSize: '12px', color: '#dc2626', fontWeight: 600 }}>
+                        * Remarks below are mandatory when selecting No.
+                      </p>
+                    )}
+                  </div>
+
+                  <StageAttachmentField
+                    showPrevious={true}
+                    previousLabel="Attachments from Stock Dispatch:"
+                    previousAttachments={orderApprovalData.embroideryStockDispatchData?.attachments || []}
+                    showUpload={true}
+                    attachments={stageForm.embroideryVendorReceivedAttachments || []}
+                    uploadLabel="Vendor Received Attachments (Optional):"
+                    inputId="embVendorReceivedUploadInput"
+                    onAddFiles={(files) =>
                       setStageForm((prev) => ({
                         ...prev,
-                        embroideryVendorReceived: val,
-                        stageStatus: val === 'no' ? 'On Hold' : val === 'yes' ? 'Complete' : 'Work in Progress',
-                      }));
-                    }}
-                    style={{
-                      width: '100%',
-                      maxWidth: '320px',
-                      padding: '9px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid #cbd5e1',
-                      background: '#ffffff',
-                      fontSize: '13.5px',
-                      fontWeight: 600,
-                      color: '#0f172a',
-                      cursor: 'pointer',
-                      outline: 'none',
-                      boxSizing: 'border-box',
-                    }}
-                  >
-                    <option value="">Select...</option>
-                    <option value="yes">Yes</option>
-                    <option value="no">No</option>
-                  </select>
-                </div>
-
-                <StageAttachmentField
-                  showPrevious={true}
-                  previousLabel="Attachments from Stock Dispatch:"
-                  previousAttachments={orderApprovalData.embroideryStockDispatchData?.attachments || []}
-                  showUpload={true}
-                  attachments={stageForm.embroideryVendorReceivedAttachments || []}
-                  uploadLabel="Vendor Received Attachments (Optional):"
-                  inputId="embVendorReceivedUploadInput"
-                  onAddFiles={(files) =>
-                    setStageForm((prev) => ({
-                      ...prev,
-                      embroideryVendorReceivedAttachments: [...(prev.embroideryVendorReceivedAttachments || []), ...files],
-                    }))
-                  }
-                  onRemoveFile={(idx) =>
-                    setStageForm((prev) => ({
-                      ...prev,
-                      embroideryVendorReceivedAttachments: (prev.embroideryVendorReceivedAttachments || []).filter((_, i) => i !== idx),
-                    }))
-                  }
-                  onPreview={openAttachmentPreview}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* EMBROIDERY -> VENDOR DISPATCH AT STAGING ROOM */}
-          {isEmbroideryVendorDispatch && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                <div style={{ fontWeight: 700, fontSize: '14px', color: '#1e293b', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <CheckCircle size={16} color="#059669" /> Verified Data from Vendor Received
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px', fontSize: '13px', color: '#334155' }}>
-                  <div>Items Received by Vendor: <strong style={{ color: '#059669' }}>Yes</strong></div>
-                  <div>Allocated Quantity: <strong>{stockSampleCount} pcs</strong></div>
-                </div>
-                {orderApprovalData.embroideryVendorReceivedData?.note && (
-                  <div style={{ fontSize: '12.5px', color: '#334155', background: '#ffffff', padding: '8px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', marginTop: '10px' }}>
-                    <strong>Vendor Received Remarks:</strong> &ldquo;{orderApprovalData.embroideryVendorReceivedData.note}&rdquo;
-                  </div>
-                )}
-              </div>
-
-              <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                <div className="form-field">
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                    Vendor Dispatched &amp; Received at Staging Room? <span style={{ color: '#ef4444' }}>*</span>
-                  </label>
-                  <select
-                    id="select-embroidery-vendor-dispatch-staging"
-                    value={stageForm.embroideryVendorDispatchedToStaging || ''}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                        embroideryVendorReceivedAttachments: [...(prev.embroideryVendorReceivedAttachments || []), ...files],
+                      }))
+                    }
+                    onRemoveFile={(idx) =>
                       setStageForm((prev) => ({
                         ...prev,
-                        embroideryVendorDispatchedToStaging: val,
-                        stageStatus: val === 'no' ? 'On Hold' : val === 'yes' ? 'Complete' : 'Work in Progress',
-                      }));
-                    }}
-                    style={{
-                      width: '100%',
-                      maxWidth: '320px',
-                      padding: '9px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid #cbd5e1',
-                      background: '#ffffff',
-                      fontSize: '13.5px',
-                      fontWeight: 600,
-                      color: '#0f172a',
-                      cursor: 'pointer',
-                      outline: 'none',
-                      boxSizing: 'border-box',
-                    }}
-                  >
-                    <option value="">Select...</option>
-                    <option value="yes">Yes</option>
-                    <option value="no">No</option>
-                  </select>
+                        embroideryVendorReceivedAttachments: (prev.embroideryVendorReceivedAttachments || []).filter((_, i) => i !== idx),
+                      }))
+                    }
+                    onPreview={openAttachmentPreview}
+                  />
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* EMBROIDERY -> RECEIVED AT STAGING ROOM */}
+          {isEmbroideryVendorDispatch && (() => {
+            const dispatchedQty =
+              Number(orderApprovalData.embroideryStockDispatchData?.quantityDispatched) ||
+              stockSampleCount ||
+              Number(orderApprovalData.totalQuantity) ||
+              0;
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ fontWeight: 700, fontSize: '14px', color: '#1e293b', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <CheckCircle size={16} color="#059669" /> Verified Data from Vendor Received
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px', fontSize: '13px', color: '#334155' }}>
+                    <div>
+                      Vendor Received Full Qty:{' '}
+                      <strong style={{ color: orderApprovalData.embroideryVendorReceivedData?.received === 'no' ? '#dc2626' : '#059669' }}>
+                        {orderApprovalData.embroideryVendorReceivedData?.received === 'no' ? 'No' : 'Yes'}
+                      </strong>
+                    </div>
+                    <div>Quantity Dispatched: <strong>{dispatchedQty} pcs</strong></div>
+                  </div>
+                  {orderApprovalData.embroideryVendorReceivedData?.note && (
+                    <div style={{ fontSize: '12.5px', color: '#334155', background: '#ffffff', padding: '8px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', marginTop: '10px' }}>
+                      <strong>Vendor Received Remarks:</strong> &ldquo;{orderApprovalData.embroideryVendorReceivedData.note}&rdquo;
+                    </div>
+                  )}
                 </div>
 
-                <StageAttachmentField
-                  showPrevious={true}
-                  previousLabel="Attachments from Vendor Received:"
-                  previousAttachments={orderApprovalData.embroideryVendorReceivedData?.attachments || []}
-                  showUpload={true}
-                  attachments={stageForm.embroideryVendorDispatchAttachments || []}
-                  uploadLabel="Vendor Dispatch at Staging Room Attachments (Optional):"
-                  inputId="embVendorDispatchUploadInput"
-                  onAddFiles={(files) =>
-                    setStageForm((prev) => ({
-                      ...prev,
-                      embroideryVendorDispatchAttachments: [...(prev.embroideryVendorDispatchAttachments || []), ...files],
-                    }))
-                  }
-                  onRemoveFile={(idx) =>
-                    setStageForm((prev) => ({
-                      ...prev,
-                      embroideryVendorDispatchAttachments: (prev.embroideryVendorDispatchAttachments || []).filter((_, i) => i !== idx),
-                    }))
-                  }
-                  onPreview={openAttachmentPreview}
-                />
+                <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+                    <div className="form-field">
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
+                        Number of Quantity Received ({dispatchedQty}) <span style={{ color: '#ef4444' }}>*</span>
+                      </label>
+                      <select
+                        id="select-embroidery-staging-qty-received"
+                        value={stageForm.embroideryVendorDispatchedToStaging || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setStageForm((prev) => ({
+                            ...prev,
+                            embroideryVendorDispatchedToStaging: val,
+                            ...(val === 'yes' ? { embroideryStagingQtyNotReceived: '0' } : {}),
+                            stageStatus: val === 'no' ? 'On Hold' : val === 'yes' ? 'Complete' : 'Work in Progress',
+                          }));
+                        }}
+                        style={{
+                          width: '100%',
+                          padding: '9px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          fontSize: '13.5px',
+                          fontWeight: 500,
+                          color: '#0f172a',
+                          cursor: 'pointer',
+                          boxSizing: 'border-box',
+                        }}
+                      >
+                        <option value="">Select...</option>
+                        <option value="yes">Yes</option>
+                        <option value="no">No</option>
+                      </select>
+                    </div>
+
+                    {stageForm.embroideryVendorDispatchedToStaging === 'no' && (
+                      <div className="form-field">
+                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
+                          Quantity Not Received <span style={{ color: '#ef4444' }}>*</span>
+                        </label>
+                        <input
+                          id="input-embroidery-staging-qty-not-received"
+                          type="number"
+                          min="0"
+                          value={stageForm.embroideryStagingQtyNotReceived}
+                          onChange={(e) =>
+                            setStageForm((prev) => ({
+                              ...prev,
+                              embroideryStagingQtyNotReceived: e.target.value,
+                            }))
+                          }
+                          style={{
+                            width: '100%',
+                            padding: '9px 12px',
+                            borderRadius: '8px',
+                            border: '1px solid #cbd5e1',
+                            background: '#ffffff',
+                            fontSize: '13.5px',
+                            color: '#0f172a',
+                            boxSizing: 'border-box',
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <StageAttachmentField
+                    showPrevious={true}
+                    previousLabel="Attachments from Vendor Received:"
+                    previousAttachments={orderApprovalData.embroideryVendorReceivedData?.attachments || []}
+                    showUpload={true}
+                    attachments={stageForm.embroideryVendorDispatchAttachments || []}
+                    uploadLabel="Received at Staging Room Attachments (Optional):"
+                    inputId="embVendorDispatchUploadInput"
+                    onAddFiles={(files) =>
+                      setStageForm((prev) => ({
+                        ...prev,
+                        embroideryVendorDispatchAttachments: [...(prev.embroideryVendorDispatchAttachments || []), ...files],
+                      }))
+                    }
+                    onRemoveFile={(idx) =>
+                      setStageForm((prev) => ({
+                        ...prev,
+                        embroideryVendorDispatchAttachments: (prev.embroideryVendorDispatchAttachments || []).filter((_, i) => i !== idx),
+                      }))
+                    }
+                    onPreview={openAttachmentPreview}
+                  />
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* COMPLETE -> DELIVERY PENDING */}
           {isCompleteDeliveryPending && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                <div style={{ fontWeight: 700, fontSize: '14px', color: '#1e293b', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ fontWeight: 700, fontSize: '14px', color: '#1e293b', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <CheckCircle size={16} color="#059669" /> Customer Delivery Destination Details
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px', fontSize: '13px', color: '#334155' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px', fontSize: '13px', color: '#334155', marginBottom: '12px' }}>
                   <div>Client: <strong>{orderApprovalData.clientName || 'Client'}</strong> ({orderApprovalData.companyName || '-'})</div>
                   <div>Phone: <strong>{orderApprovalData.phoneNumber || '-'}</strong></div>
-                  <div>Address: <strong>{orderApprovalData.companyAddress || '-'}, {orderApprovalData.state || ''} {orderApprovalData.pincode || ''}</strong></div>
                   {isEmbroideryOrder ? (
-                    <div>Total Quantity: <strong style={{ color: '#059669' }}>{orderApprovalData.totalQuantity || stockSampleCount || 0} pcs (Embroidery)</strong></div>
+                    <div>Total Quantity: <strong style={{ color: '#059669' }}>{orderApprovalData.embroideryVendorDispatchData?.qtyReceived ?? orderApprovalData.totalQuantity ?? stockSampleCount ?? 0} pcs (Embroidery)</strong></div>
                   ) : (
                     <div>Total Packed: <strong style={{ color: '#059669' }}>{orderApprovalData.completePackagingData?.totalUnitsPacked || Math.max(0, (Number(orderApprovalData.totalQuantity) || 100) - (Number(orderApprovalData.customerApprovalData?.partialQuantity) || (orderApprovalData.partialPrintingData ? 50 : 0))) || 50} pcs ({orderApprovalData.completePackagingData?.masterCartonsCount || 4} cartons)</strong></div>
                   )}
                   {orderApprovalData.completeStagingRoomData?.stagedRackNumber && (
                     <div>Staged Rack / Bay: <strong>{orderApprovalData.completeStagingRoomData.stagedRackNumber}</strong></div>
                   )}
+                </div>
+                <div>
+                  <label
+                    htmlFor="input-complete-delivery-address"
+                    style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}
+                  >
+                    Address
+                  </label>
+                  <input
+                    id="input-complete-delivery-address"
+                    type="text"
+                    placeholder="Enter delivery address..."
+                    value={stageForm.completeDeliveryAddress}
+                    onChange={(e) => setStageForm({ ...stageForm, completeDeliveryAddress: e.target.value })}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13.5px', background: '#ffffff', color: '#0f172a', boxSizing: 'border-box' }}
+                  />
                 </div>
               </div>
 
@@ -7011,6 +7478,7 @@ function OrderManagement() {
                     </label>
                     <input
                       type="text"
+                      placeholder="Enter courier partner..."
                       value={stageForm.completeCourierName}
                       onChange={(e) => setStageForm({ ...stageForm, completeCourierName: e.target.value })}
                       style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13.5px', boxSizing: 'border-box' }}
@@ -7022,6 +7490,7 @@ function OrderManagement() {
                     </label>
                     <input
                       type="text"
+                      placeholder="Enter tracking AWB number..."
                       value={stageForm.completeTrackingNumber}
                       onChange={(e) => setStageForm({ ...stageForm, completeTrackingNumber: e.target.value })}
                       style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13.5px', boxSizing: 'border-box' }}
@@ -7044,6 +7513,7 @@ function OrderManagement() {
                     </label>
                     <input
                       type="text"
+                      placeholder="Enter driver / courier contact..."
                       value={stageForm.completeDriverPhone}
                       onChange={(e) => setStageForm({ ...stageForm, completeDriverPhone: e.target.value })}
                       style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13.5px', boxSizing: 'border-box' }}
@@ -7055,7 +7525,7 @@ function OrderManagement() {
               {isEmbroideryOrder && (
                 <StageAttachmentField
                   showPrevious={true}
-                  previousLabel="Attachments from Vendor Dispatch at Staging Room:"
+                  previousLabel="Attachments from Received at Staging Room:"
                   previousAttachments={orderApprovalData.embroideryVendorDispatchData?.attachments || []}
                   showUpload={false}
                   onPreview={openAttachmentPreview}
@@ -7072,10 +7542,11 @@ function OrderManagement() {
                   <CheckCircle size={16} color="#059669" /> Transit &amp; Dispatch Verification
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px', fontSize: '13px', color: '#334155' }}>
-                  <div>Transporter: <strong>{orderApprovalData.completeDeliveryPendingData?.courierName || 'Blue Dart Express'}</strong></div>
-                  <div>AWB Tracking: <strong>{orderApprovalData.completeDeliveryPendingData?.trackingNumber || 'AWB-BD-882319'}</strong></div>
-                  <div>Dispatch Date: <strong>{orderApprovalData.completeDeliveryPendingData?.dispatchDate || 'Recent'}</strong></div>
+                  <div>Transporter: <strong>{orderApprovalData.completeDeliveryPendingData?.courierName || '-'}</strong></div>
+                  <div>AWB Tracking: <strong>{orderApprovalData.completeDeliveryPendingData?.trackingNumber || '-'}</strong></div>
+                  <div>Dispatch Date: <strong>{orderApprovalData.completeDeliveryPendingData?.dispatchDate || '-'}</strong></div>
                   <div>Client Phone: <strong>{orderApprovalData.phoneNumber || '-'}</strong></div>
+                  <div>Delivery Address: <strong>{getResolvedDeliveryAddress(orderApprovalData) || '-'}</strong></div>
                 </div>
               </div>
 
@@ -7086,7 +7557,7 @@ function OrderManagement() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                      Delivery Date / Timestamp
+                      Delivery Date
                     </label>
                     <input
                       type="date"
@@ -7101,6 +7572,7 @@ function OrderManagement() {
                     </label>
                     <input
                       type="text"
+                      placeholder="Enter recipient name..."
                       value={stageForm.completeReceivedBy}
                       onChange={(e) => setStageForm({ ...stageForm, completeReceivedBy: e.target.value })}
                       style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13.5px', boxSizing: 'border-box' }}
@@ -7108,10 +7580,11 @@ function OrderManagement() {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                      POD / Delivery Receipt #
+                      Delivery Receipt
                     </label>
                     <input
                       type="text"
+                      placeholder="Enter delivery receipt..."
                       value={stageForm.completePodNumber}
                       onChange={(e) => setStageForm({ ...stageForm, completePodNumber: e.target.value })}
                       style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13.5px', boxSizing: 'border-box' }}
@@ -7134,16 +7607,17 @@ function OrderManagement() {
                     <>
                       <div>Stock Dispatch &amp; Vendor: <strong style={{ color: '#059669' }}>✓ Completed</strong></div>
                       <div>Vendor Dispatch at Staging Room: <strong style={{ color: '#059669' }}>✓ Received</strong></div>
-                      <div>Delivery: <strong style={{ color: '#059669' }}>✓ Delivered (POD: {orderApprovalData.completeDeliveredData?.podNumber || 'POD-99214'})</strong></div>
+                      <div>Delivery: <strong style={{ color: '#059669' }}>✓ Delivered (POD: {orderApprovalData.completeDeliveredData?.podNumber || '-'})</strong></div>
                     </>
                   ) : (
                     <>
                       <div>Sample Stage: <strong style={{ color: '#059669' }}>✓ Approved by Client</strong></div>
                       <div>Partial Stage: <strong style={{ color: '#059669' }}>✓ Paid &amp; Fulfilled</strong></div>
-                      <div>Bulk Delivery: <strong style={{ color: '#059669' }}>✓ Delivered (POD: {orderApprovalData.completeDeliveredData?.podNumber || 'POD-99214'})</strong></div>
+                      <div>Bulk Delivery: <strong style={{ color: '#059669' }}>✓ Delivered (POD: {orderApprovalData.completeDeliveredData?.podNumber || '-'})</strong></div>
                     </>
                   )}
-                  <div>Received By: <strong>{orderApprovalData.completeDeliveredData?.receivedBy || orderApprovalData.clientName || 'Store Manager'}</strong></div>
+                  <div>Received By: <strong>{orderApprovalData.completeDeliveredData?.receivedBy || '-'}</strong></div>
+                  <div>Delivery Address: <strong>{getResolvedDeliveryAddress(orderApprovalData) || '-'}</strong></div>
                 </div>
               </div>
 
@@ -7627,65 +8101,78 @@ function OrderManagement() {
 
   const matchingLeads = isCoordTotalListView
     ? allStageLeads.flatMap((item) => {
-        const rows = [];
-        const stTask = (item.stockTaskStage || '').toLowerCase().trim();
-        const prTask = (item.productionTaskStage || '').toLowerCase().trim();
-        const itemSub = (item.subStage || '').toLowerCase().trim().replace(/\s+/g, '-');
-        const targetStageSlug = currentStage === 'partial' ? 'partial' : 'sample';
-        const totalReturnPath = `/order/${targetStageSlug}/coord-total`;
+      const rows = [];
+      const stTask = (item.stockTaskStage || '').toLowerCase().trim();
+      const prTask = (item.productionTaskStage || '').toLowerCase().trim();
+      const itemSub = (item.subStage || '').toLowerCase().trim().replace(/\s+/g, '-');
+      const targetStageSlug = currentStage === 'partial' ? 'partial' : 'sample';
+      const totalReturnPath = `/order/${targetStageSlug}/coord-total`;
 
-        const isAlreadyPastPrePrinting = [
-          'printing',
-          'quality-check',
-          'packaging',
-          'ready-to-pick-up',
-          'staging-room',
-          'staging-ground',
-          'customer-approval-awaiting',
-          'payment-confirmation',
-        ].includes(itemSub);
+      const isAlreadyPastPrePrinting = [
+        'printing',
+        'quality-check',
+        'packaging',
+        'ready-to-pick-up',
+        'staging-room',
+        'staging-ground',
+        'customer-approval-awaiting',
+        'payment-confirmation',
+        'pending-dispatch',
+        'stock-dispatch',
+        'vendor-received',
+        'received-at-staging-room',
+        'vendor-dispatch-at-staging-room',
+        'vendor-dispatch',
+        'delivery-pending',
+        'delivered',
+        'customer-support',
+      ].includes(itemSub);
+      const isEmbItem = isOrderEmbroidery(item);
+      const wfParam = isEmbItem ? '&workflow=embroidery' : '&workflow=dtf';
 
-        if (stTask === 'ready_to_pick') {
-          rows.push({
-            ...item,
-            _coordQueueKey: 'verification-to-staging',
-            _coordQueueLabel: 'From Verification to Staging Room',
-            _coordUrl: `/tasks/ready-to-pick?id=${item._id}&stage=${targetStageSlug}&route=verification-to-staging&from=${encodeURIComponent(totalReturnPath)}`,
-          });
-        }
-        if (!isAlreadyPastPrePrinting && stTask === 'completed' && item.stockApproval?.status === 'Approved' && !item.stockHandoverComplete) {
-          rows.push({
-            ...item,
-            _coordQueueKey: 'staging-to-printing',
-            _coordQueueLabel: 'From Staging Room to Printing',
-            _coordUrl: `/tasks/ready-to-pick?id=${item._id}&stage=${targetStageSlug}&route=staging-to-printing&from=${encodeURIComponent(totalReturnPath)}`,
-          });
-        }
-        if (!isAlreadyPastPrePrinting && (prTask === 'completed' || item.productionApproval?.status === 'Approved') && !item.productionHandoverComplete) {
-          rows.push({
-            ...item,
-            _coordQueueKey: 'logo-cutting-to-printing',
-            _coordQueueLabel: 'From Logo Cutting to Printing',
-            _coordUrl: `/order/create-lead?id=${item._id}&edit=true&from=${encodeURIComponent(`/order/${targetStageSlug}/ready-to-pick-production`)}&returnTo=${encodeURIComponent(totalReturnPath)}&stage=${targetStageSlug}`,
-          });
-        }
-        if (itemSub === 'ready-to-pick-up' && !item.printingHandoverComplete) {
-          rows.push({
-            ...item,
-            _coordQueueKey: 'printing-to-staging',
-            _coordQueueLabel: targetStageSlug === 'partial' ? 'From Packaging to Staging Room' : 'From Printing to Staging Room',
-            _coordUrl: `/order/create-lead?id=${item._id}&edit=true&from=${encodeURIComponent(`/order/${targetStageSlug}/ready-to-pick-up`)}&returnTo=${encodeURIComponent(totalReturnPath)}&stage=${targetStageSlug}`,
-          });
-        }
-        return rows;
-      })
+      if (stTask === 'ready_to_pick') {
+        rows.push({
+          ...item,
+          _coordQueueKey: 'verification-to-staging',
+          _coordQueueLabel: isEmbItem ? 'From Verification to Staging Room (Embroidery)' : 'From Verification to Staging Room',
+          _coordUrl: `/tasks/ready-to-pick?id=${item._id}&stage=${targetStageSlug}&route=verification-to-staging${targetStageSlug === 'sample' ? wfParam : ''}&from=${encodeURIComponent(totalReturnPath)}`,
+        });
+      }
+      if (!isAlreadyPastPrePrinting && stTask === 'completed' && item.stockApproval?.status === 'Approved' && !item.stockHandoverComplete) {
+        rows.push({
+          ...item,
+          _coordQueueKey: 'staging-to-printing',
+          _coordQueueLabel: targetStageSlug === 'sample'
+            ? (isEmbItem ? 'From Staging Room to Pending Dispatch (Embroidery)' : 'From Staging Room to Printing Room / Pending Dispatch')
+            : 'From Staging Room to Printing',
+          _coordUrl: `/tasks/ready-to-pick?id=${item._id}&stage=${targetStageSlug}&route=staging-to-printing${targetStageSlug === 'sample' ? wfParam : ''}&from=${encodeURIComponent(totalReturnPath)}`,
+        });
+      }
+      if (!isEmbItem && !isAlreadyPastPrePrinting && (prTask === 'completed' || item.productionApproval?.status === 'Approved') && !item.productionHandoverComplete) {
+        rows.push({
+          ...item,
+          _coordQueueKey: 'logo-cutting-to-printing',
+          _coordQueueLabel: 'From Logo Cutting to Printing',
+          _coordUrl: `/order/create-lead?id=${item._id}&edit=true&from=${encodeURIComponent(`/order/${targetStageSlug}/ready-to-pick-production`)}&returnTo=${encodeURIComponent(totalReturnPath)}&stage=${targetStageSlug}`,
+        });
+      }
+      if (!isEmbItem && itemSub === 'ready-to-pick-up' && !item.printingHandoverComplete) {
+        rows.push({
+          ...item,
+          _coordQueueKey: 'printing-to-staging',
+          _coordQueueLabel: targetStageSlug === 'partial' ? 'From Packaging to Staging Room' : 'From Printing to Staging Room',
+          _coordUrl: `/order/create-lead?id=${item._id}&edit=true&from=${encodeURIComponent(`/order/${targetStageSlug}/ready-to-pick-up`)}&returnTo=${encodeURIComponent(totalReturnPath)}&stage=${targetStageSlug}`,
+        });
+      }
+      return rows;
+    })
     : currentSubStage === 'completed-orders'
       ? [...allStageLeads].sort((a, b) => {
-          const tA = new Date(a?.completedAt || a?.completeCustomerSupportData?.approvedAt || a?.updatedAt || 0).getTime();
-          const tB = new Date(b?.completedAt || b?.completeCustomerSupportData?.approvedAt || b?.updatedAt || 0).getTime();
-          if (tB !== tA) return tB - tA;
-          return compareOrderSeriesDesc(a, b);
-        })
+        const tA = new Date(a?.completedAt || a?.completeCustomerSupportData?.approvedAt || a?.updatedAt || 0).getTime();
+        const tB = new Date(b?.completedAt || b?.completeCustomerSupportData?.approvedAt || b?.updatedAt || 0).getTime();
+        if (tB !== tA) return tB - tA;
+        return compareOrderSeriesDesc(a, b);
+      })
       : (currentWorkflow === 'dtf' && currentSubStage === 'all')
         ? [...allStageLeads].sort(compareOrderSeriesDesc)
         : allStageLeads;
@@ -7926,8 +8413,8 @@ function OrderManagement() {
                 custData.paymentStatus === 'fully_received'
                   ? 'Sample → Customer Approval'
                   : partialPayData.paymentVerified
-                  ? 'Partial → Payment Confirmation'
-                  : '—'
+                    ? 'Partial → Payment Confirmation'
+                    : '—'
               )}
               {kvRow('Payment Mode', custData.paymentStatus === 'fully_received' ? custData.paymentMode : partialPayData.paymentMode)}
               {kvRow(
@@ -7964,8 +8451,8 @@ function OrderManagement() {
               custData.paymentStatus === 'fully_received'
                 ? 'Full Payment'
                 : custData.paymentStatus === 'partial_received'
-                ? 'Partial Payment'
-                : '—'
+                  ? 'Partial Payment'
+                  : '—'
             )}
             {custData.note && kvRow('Notes', custData.note)}
           </div>
@@ -7976,6 +8463,7 @@ function OrderManagement() {
             </div>
             {kvRow('Complete Stage ID', d.completeId || '—')}
             {kvRow('Courier & Tracking', delivPendingData.courierName ? `${delivPendingData.courierName} (${delivPendingData.trackingNumber || '—'})` : delivPendingData.trackingNumber)}
+            {kvRow('Delivery Address', getResolvedDeliveryAddress(d))}
             {kvRow('Delivered Date', deliveredData.deliveredDate)}
             {kvRow('Received By', deliveredData.receivedBy)}
             {kvRow('POD Number', deliveredData.podNumber)}
@@ -8018,9 +8506,11 @@ function OrderManagement() {
     const currentSub = (orderApprovalData?.subStage || 'order').toLowerCase().replace(/\s+/g, '-');
     let activeSub = (isFromAllTab || isCompletedOrderDetail) ? 'order' : (fromSub || currentSub);
     if (!isFromAllTab && !isCompletedOrderDetail) {
-      if (fromUrl.includes('/stock-dispatch')) activeSub = 'stock-dispatch';
+      if (fromUrl.includes('/pending-dispatch')) activeSub = 'pending-dispatch';
+      else if (fromUrl.includes('/stock-dispatch')) activeSub = 'stock-dispatch';
       else if (fromUrl.includes('/vendor-received')) activeSub = 'vendor-received';
-      else if (fromUrl.includes('/vendor-dispatch-at-staging-room') || fromUrl.includes('/vendor-dispatch')) activeSub = 'vendor-dispatch-at-staging-room';
+      else if (fromUrl.includes('/received-at-staging-room')) activeSub = 'received-at-staging-room';
+      else if (fromUrl.includes('/vendor-dispatch-at-staging-room') || fromUrl.includes('/vendor-dispatch')) activeSub = 'received-at-staging-room';
       else if (fromUrl.includes('/ready-to-pick-production')) activeSub = 'ready-to-pick-production';
       else if (fromUrl.includes('/customer-approval-awaiting')) activeSub = 'customer-approval-awaiting';
       else if (fromUrl.includes('/sample/staging-room') || fromUrl.includes('/staging-ground')) activeSub = 'staging-ground';
@@ -8042,8 +8532,10 @@ function OrderManagement() {
       !isFromAllTab &&
       !isCompletedOrderDetail &&
       editId && (
+        activeSub === 'pending-dispatch' ||
         activeSub === 'stock-dispatch' ||
         activeSub === 'vendor-received' ||
+        activeSub === 'received-at-staging-room' ||
         activeSub === 'vendor-dispatch-at-staging-room' ||
         activeSub === 'vendor-dispatch' ||
         activeSub === 'dtf-pending' ||
@@ -8103,9 +8595,10 @@ function OrderManagement() {
 
     const getStageTabLabel = (sub) => {
       const s = (sub || '').toLowerCase().trim();
+      if (s === 'pending-dispatch') return 'Pending Dispatch';
       if (s === 'stock-dispatch') return 'Stock Dispatch';
       if (s === 'vendor-received') return 'Vendor Received';
-      if (s === 'vendor-dispatch-at-staging-room' || s === 'vendor-dispatch') return 'Vendor Dispatch at Staging Room';
+      if (s === 'received-at-staging-room' || s === 'vendor-dispatch-at-staging-room' || s === 'vendor-dispatch') return 'Received at Staging Room';
       if (s === 'printing') return 'Printing';
       if (s === 'ready-to-pick' || s === 'ready-to-pickup') return 'From Stock';
       if (s === 'ready-to-pick-production' || s === 'ready-to-pick-prod') return 'From Logo Cutting to Printing';
@@ -8121,9 +8614,10 @@ function OrderManagement() {
       return s ? s.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Stage Form';
     };
 
+    const isEmbPendingDispatch = isEmbroideryContext && activeSub === 'pending-dispatch';
     const isEmbStockDispatch = isEmbroideryContext && activeSub === 'stock-dispatch';
     const isEmbVendorReceived = isEmbroideryContext && activeSub === 'vendor-received';
-    const isEmbVendorDispatch = isEmbroideryContext && (activeSub === 'vendor-dispatch-at-staging-room' || activeSub === 'vendor-dispatch');
+    const isEmbVendorDispatch = isEmbroideryContext && (activeSub === 'received-at-staging-room' || activeSub === 'vendor-dispatch-at-staging-room' || activeSub === 'vendor-dispatch');
     const isSamplePickProduction = (resolvedOrderStage === 'sample' || resolvedOrderStage === 'partial') && (activeSub === 'ready-to-pick-production' || activeSub === 'ready-to-pick-prod');
     const isSampleReadyToPick = resolvedOrderStage === 'sample' && (activeSub === 'ready-to-pick' || activeSub === 'ready-to-pickup');
     const isSamplePrinting = resolvedOrderStage === 'sample' && activeSub === 'printing';
@@ -8136,14 +8630,32 @@ function OrderManagement() {
     const isPartialPaymentConfirmation = resolvedOrderStage === 'partial' && activeSub === 'payment-confirmation';
     const isCompleteQualityCheck = resolvedOrderStage === 'complete' && activeSub === 'quality-check';
     const isCompleteStagingRoom = resolvedOrderStage === 'complete' && (activeSub === 'staging-room' || activeSub === 'staging-ground');
+    const maxEmbTopQty =
+      Number(orderApprovalData?.totalQuantity) ||
+      (Array.isArray(orderApprovalData?.items) ? orderApprovalData.items.reduce((s, it) => s + (Number(it.quantity) || 0), 0) : 0) ||
+      0;
     let isTopSubmitDisabled = false;
     if (editId) {
-      if (isEmbStockDispatch) {
-        isTopSubmitDisabled = stageForm.embroideryStockDispatched !== 'yes';
+      if (isEmbPendingDispatch) {
+        isTopSubmitDisabled = stageForm.embroideryPendingReasonFlag !== 'no';
+      } else if (isEmbStockDispatch) {
+        const qd = Number(stageForm.embroideryStockQuantityDispatched);
+        isTopSubmitDisabled =
+          !stageForm.embroideryStockModeOfDelivery ||
+          !qd ||
+          isNaN(qd) ||
+          qd <= 0 ||
+          (maxEmbTopQty > 0 && qd > maxEmbTopQty) ||
+          !stageForm.embroideryStockDispatchDate;
       } else if (isEmbVendorReceived) {
-        isTopSubmitDisabled = stageForm.embroideryVendorReceived !== 'yes';
+        isTopSubmitDisabled =
+          (stageForm.embroideryVendorReceived !== 'yes' && stageForm.embroideryVendorReceived !== 'no') ||
+          (stageForm.embroideryVendorReceived === 'no' && !stageForm.note?.trim());
       } else if (isEmbVendorDispatch) {
-        isTopSubmitDisabled = stageForm.embroideryVendorDispatchedToStaging !== 'yes';
+        const qnr = Number(stageForm.embroideryStagingQtyNotReceived);
+        isTopSubmitDisabled =
+          (stageForm.embroideryVendorDispatchedToStaging !== 'yes' && stageForm.embroideryVendorDispatchedToStaging !== 'no') ||
+          (stageForm.embroideryVendorDispatchedToStaging === 'no' && (stageForm.embroideryStagingQtyNotReceived === '' || isNaN(qnr) || qnr < 0));
       } else if (isSamplePickProduction) {
         isTopSubmitDisabled = stageForm.logoReceived !== 'yes';
       } else if (isSampleReadyToPick) {
@@ -8279,61 +8791,63 @@ function OrderManagement() {
                   disabled={submittingStageAction || isTopSubmitDisabled}
                   title={
                     isTopSubmitDisabled
-                      ? (isEmbStockDispatch
-                        ? (stageForm.embroideryStockDispatched === 'no'
-                          ? "Stock Dispatch marked as 'No'. Submit is disabled; only Save and Refer Back are available."
-                          : "Please select 'Yes' before submitting Stock Dispatch.")
-                        : isEmbVendorReceived
-                        ? (stageForm.embroideryVendorReceived === 'no'
-                          ? "Vendor Received marked as 'No'. Submit is disabled; only Save and Refer Back are available."
-                          : "Please select 'Yes' before submitting Vendor Received.")
-                        : isEmbVendorDispatch
-                        ? (stageForm.embroideryVendorDispatchedToStaging === 'no'
-                          ? "Vendor Dispatch at Staging Room marked as 'No'. Submit is disabled; only Save and Refer Back are available."
-                          : "Please select 'Yes' before submitting Vendor Dispatch at Staging Room.")
-                        : isSamplePickProduction && stageForm.logoReceived !== 'yes'
-                        ? "Please select 'Yes' for Logo Received? before delivering to printing."
-                        : isSampleReadyToPick && stageForm.stockSampleReceived !== 'yes'
-                        ? "Please select 'Yes' for Stock Sample Received before delivering to printing."
-                        : isSampleReadyToPickup && (stageForm.sampleRequirementMatch === false || stageForm.sampleRequirementMatch === 'no')
-                        ? "Garments do not match specifications ('No' selected). Submit is disabled; only Save and Refer Back are available."
-                        : isSampleReadyToPickup && stageForm.printingSampleReceived === 'no'
-                          ? "Sample marked as not received from printing. Submit is disabled; only Save and Refer Back are available."
-                          : isSamplePrinting && (stageForm.stockSampleReceived === 'no' || stageForm.prodSampleReceived === 'no' || stageForm.itemPrinted === 'no')
-                            ? "Check is 'No'. Submit is disabled; only Save and Refer Back are available."
-                            : isSampleStagingGround && stageForm.readyToPickSampleReceived === 'no'
-                              ? "Items marked as not received. Submit is disabled; only Save and Refer Back are available."
-                              : isSampleCustomerApproval && stageForm.customerApproved === 'no'
-                                ? "Customer approval is 'No'. Submit is disabled; only Save and Refer Back are available."
-                                : isSampleStagingGround && stageForm.readyToPickSampleReceived === 'yes' && !stageForm.rackNo?.trim()
-                                  ? 'Please enter rack number to submit'
-                                  : isSampleCustomerApproval && !stageForm.customerApproved
-                                    ? 'Please select whether customer approved sample'
-                                    : isSampleCustomerApproval && stageForm.customerApproved === 'yes' && (!stageForm.paymentStatus || stageForm.paymentStatus === 'not_received')
-                                      ? 'Please select a valid payment status to submit'
-                                      : isSampleCustomerApproval && stageForm.customerApproved === 'yes' && stageForm.paymentStatus === 'partial_received' && (!stageForm.partialQuantity || Number(stageForm.partialQuantity) <= 0)
-                                        ? 'Please enter partial quantity to submit'
-                                        : isPartialPaymentConfirmation && stageForm.partialPaidFully === 'no'
-                                          ? "Customer has not cleared full payment ('No' selected). Submit is disabled; only Save and Refer Back are available."
-                                          : isPartialPaymentConfirmation && (!stageForm.partialInvoiceNo || !String(stageForm.partialInvoiceNo).trim())
-                                            ? 'Please enter invoice number to submit'
-                                            : isPartialPaymentConfirmation && (!stageForm.partialAmountReceived || Number(stageForm.partialAmountReceived) <= 0)
-                                              ? 'Please enter remaining amount received to submit'
-                                              : isPartialQualityCheck && (stageForm.partialQcStitchingVerified === false || stageForm.partialQcPrintCuringVerified === false || stageForm.partialQcColorConsistencyVerified === false)
-                                                ? "Quality check inspection standards not verified (unchecked). Submit is disabled; only Save and Refer Back are available."
-                                                : isPartialPackaging && (stageForm.partialPackagingPolybagsVerified === false || stageForm.partialPackagingBarcodesAffixed === false)
-                                                  ? "Packaging and labeling standards not verified (unchecked). Submit is disabled; only Save and Refer Back are available."
-                                                  : isPartialStagingRoom && (stageForm.partialStagingBayStaged === false || stageForm.partialStagingCartonCountMatched === false)
-                                                    ? "Staging bay verification standards not verified (unchecked). Submit is disabled; only Save and Refer Back are available."
-                                                    : isPartialStagingRoom && (!stageForm.partialStagingRack || !String(stageForm.partialStagingRack).trim())
-                                                      ? "Please enter staging rack/bay identifier to submit."
-                                                      : isCompleteQualityCheck && (stageForm.completeQcAuditCompleted === false || stageForm.completeQcZeroDefectSignoff === false)
-                                                        ? "Final bulk QC standards not verified (unchecked). Submit is disabled; only Save and Refer Back are available."
-                                                        : isCompleteStagingRoom && (stageForm.completeStagingBayStaged === false || stageForm.completeStagingCartonCountMatched === false)
-                                                          ? "Staging bay verification standards not verified (unchecked). Submit is disabled; only Save and Refer Back are available."
-                                                          : isCompleteStagingRoom && (!stageForm.completeStagingRack || !String(stageForm.completeStagingRack).trim())
-                                                            ? "Please enter staging rack/bay identifier to submit."
-                                                            : "Cannot submit while check or radio is 'No'. Only Save and Refer Back are available.")
+                      ? (isEmbPendingDispatch
+                        ? (stageForm.embroideryPendingReasonFlag === 'yes'
+                          ? "Reason for Pending is 'Yes'. Submit is disabled; only Save and Refer Back are available."
+                          : "Please select Yes or No for Reason for Pending.")
+                        : isEmbStockDispatch
+                          ? "Please select Mode of Delivery, valid Quantity Dispatched, and Date of Dispatch to submit."
+                          : isEmbVendorReceived
+                            ? (stageForm.embroideryVendorReceived === 'no'
+                              ? "Remarks are mandatory when Vendor Received is 'No'."
+                              : "Please select Yes or No before submitting Vendor Received.")
+                            : isEmbVendorDispatch
+                              ? (stageForm.embroideryVendorDispatchedToStaging === 'no'
+                                ? "Please enter a valid Quantity Not Received to submit."
+                                : "Please select Yes or No for Number of Quantity Received to submit.")
+                              : isSamplePickProduction && stageForm.logoReceived !== 'yes'
+                                ? "Please select 'Yes' for Logo Received? before delivering to printing."
+                                : isSampleReadyToPick && stageForm.stockSampleReceived !== 'yes'
+                                  ? "Please select 'Yes' for Stock Sample Received before delivering to printing."
+                                  : isSampleReadyToPickup && (stageForm.sampleRequirementMatch === false || stageForm.sampleRequirementMatch === 'no')
+                                    ? "Garments do not match specifications ('No' selected). Submit is disabled; only Save and Refer Back are available."
+                                    : isSampleReadyToPickup && stageForm.printingSampleReceived === 'no'
+                                      ? "Sample marked as not received from printing. Submit is disabled; only Save and Refer Back are available."
+                                      : isSamplePrinting && (stageForm.stockSampleReceived === 'no' || stageForm.prodSampleReceived === 'no' || stageForm.itemPrinted === 'no')
+                                        ? "Check is 'No'. Submit is disabled; only Save and Refer Back are available."
+                                        : isSampleStagingGround && stageForm.readyToPickSampleReceived === 'no'
+                                          ? "Items marked as not received. Submit is disabled; only Save and Refer Back are available."
+                                          : isSampleCustomerApproval && stageForm.customerApproved === 'no'
+                                            ? "Customer approval is 'No'. Submit is disabled; only Save and Refer Back are available."
+                                            : isSampleStagingGround && stageForm.readyToPickSampleReceived === 'yes' && !stageForm.rackNo?.trim()
+                                              ? 'Please enter rack number to submit'
+                                              : isSampleCustomerApproval && !stageForm.customerApproved
+                                                ? 'Please select whether customer approved sample'
+                                                : isSampleCustomerApproval && stageForm.customerApproved === 'yes' && (!stageForm.paymentStatus || stageForm.paymentStatus === 'not_received')
+                                                  ? 'Please select a valid payment status to submit'
+                                                  : isSampleCustomerApproval && stageForm.customerApproved === 'yes' && stageForm.paymentStatus === 'partial_received' && (!stageForm.partialQuantity || Number(stageForm.partialQuantity) <= 0)
+                                                    ? 'Please enter partial quantity to submit'
+                                                    : isPartialPaymentConfirmation && stageForm.partialPaidFully === 'no'
+                                                      ? "Customer has not cleared full payment ('No' selected). Submit is disabled; only Save and Refer Back are available."
+                                                      : isPartialPaymentConfirmation && (!stageForm.partialInvoiceNo || !String(stageForm.partialInvoiceNo).trim())
+                                                        ? 'Please enter invoice number to submit'
+                                                        : isPartialPaymentConfirmation && (!stageForm.partialAmountReceived || Number(stageForm.partialAmountReceived) <= 0)
+                                                          ? 'Please enter remaining amount received to submit'
+                                                          : isPartialQualityCheck && (stageForm.partialQcStitchingVerified === false || stageForm.partialQcPrintCuringVerified === false || stageForm.partialQcColorConsistencyVerified === false)
+                                                            ? "Quality check inspection standards not verified (unchecked). Submit is disabled; only Save and Refer Back are available."
+                                                            : isPartialPackaging && (stageForm.partialPackagingPolybagsVerified === false || stageForm.partialPackagingBarcodesAffixed === false)
+                                                              ? "Packaging and labeling standards not verified (unchecked). Submit is disabled; only Save and Refer Back are available."
+                                                              : isPartialStagingRoom && (stageForm.partialStagingBayStaged === false || stageForm.partialStagingCartonCountMatched === false)
+                                                                ? "Staging bay verification standards not verified (unchecked). Submit is disabled; only Save and Refer Back are available."
+                                                                : isPartialStagingRoom && (!stageForm.partialStagingRack || !String(stageForm.partialStagingRack).trim())
+                                                                  ? "Please enter staging rack/bay identifier to submit."
+                                                                  : isCompleteQualityCheck && (stageForm.completeQcAuditCompleted === false || stageForm.completeQcZeroDefectSignoff === false)
+                                                                    ? "Final bulk QC standards not verified (unchecked). Submit is disabled; only Save and Refer Back are available."
+                                                                    : isCompleteStagingRoom && (stageForm.completeStagingBayStaged === false || stageForm.completeStagingCartonCountMatched === false)
+                                                                      ? "Staging bay verification standards not verified (unchecked). Submit is disabled; only Save and Refer Back are available."
+                                                                      : isCompleteStagingRoom && (!stageForm.completeStagingRack || !String(stageForm.completeStagingRack).trim())
+                                                                        ? "Please enter staging rack/bay identifier to submit."
+                                                                        : "Cannot submit while check or radio is 'No'. Only Save and Refer Back are available.")
                       : ''
                   }
                   style={{
@@ -8358,8 +8872,8 @@ function OrderManagement() {
                     {submittingStageAction
                       ? 'Processing...'
                       : (isSampleReadyToPick || isSamplePickProduction)
-                      ? 'Deliver to Printing'
-                      : 'Submit'}
+                        ? 'Deliver to Printing'
+                        : 'Submit'}
                   </span>
                 </button>
               </div>
@@ -8505,27 +9019,27 @@ function OrderManagement() {
                         orderApprovalData?.approvalStatus === 'Draft' ||
                         orderApprovalData?.leadApproval?.status === 'Draft' ||
                         orderApprovalData?.isDraft) && (
-                        <button
-                          type="button"
-                          disabled={isFormSaving}
-                          onClick={() => handleSaveExistingOrder('save')}
-                          className="btn-primary"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            padding: '9px 22px',
-                            borderRadius: '8px',
-                            fontSize: '13px',
-                            fontWeight: 600,
-                            opacity: isFormSaving ? 0.5 : 1,
-                            cursor: isFormSaving ? 'not-allowed' : 'pointer',
-                          }}
-                        >
-                          <Check size={15} />
-                          <span>{isFormSaving ? 'Saving...' : 'Save'}</span>
-                        </button>
-                      )}
+                          <button
+                            type="button"
+                            disabled={isFormSaving}
+                            onClick={() => handleSaveExistingOrder('save')}
+                            className="btn-primary"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '9px 22px',
+                              borderRadius: '8px',
+                              fontSize: '13px',
+                              fontWeight: 600,
+                              opacity: isFormSaving ? 0.5 : 1,
+                              cursor: isFormSaving ? 'not-allowed' : 'pointer',
+                            }}
+                          >
+                            <Check size={15} />
+                            <span>{isFormSaving ? 'Saving...' : 'Save'}</span>
+                          </button>
+                        )}
                     </>
                   )
                 )}
@@ -9620,10 +10134,19 @@ function OrderManagement() {
                                             });
                                           } else {
                                             const isTshirtSelected = ['t-shirt', 't shirt', 'tshirt'].includes(selected.toLowerCase().trim());
+                                            const nextConfig = activeMasterItems.find(
+                                              (m) => (m.name || '').trim().toLowerCase() === selected.toLowerCase().trim()
+                                            );
+                                            const nextFabrics = Array.isArray(nextConfig?.fabrics) ? nextConfig.fabrics.filter(Boolean) : [];
+                                            const nextSizes = Array.isArray(nextConfig?.sizes) ? nextConfig.sizes.filter(Boolean) : [];
+                                            const nextColors = Array.isArray(nextConfig?.colors) ? nextConfig.colors.filter(Boolean) : [];
                                             handleItemChange(rowKey, {
                                               itemType: isTshirtSelected ? 't-shirt' : selected,
                                               item: selected,
                                               enterItem: '',
+                                              ...(nextFabrics.length > 0 && !nextFabrics.includes(item.fabric) ? { fabric: '' } : {}),
+                                              ...(nextSizes.length > 0 && !nextSizes.includes(item.size) ? { size: '' } : {}),
+                                              ...(nextColors.length > 0 && !nextColors.includes(item.color) ? { color: '' } : {}),
                                             });
                                           }
                                         }}
@@ -9660,9 +10183,11 @@ function OrderManagement() {
 
                               {isCatalogItem(item) && (
                                 <div style={{ flex: '1.2 1 125px', minWidth: '115px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                                  <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>Printing Type *</label>
+                                  <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>
+                                    Printing Type {isTshirt(item) ? '*' : ''}
+                                  </label>
                                   <select
-                                    required={isCatalogItem(item)}
+                                    required={isTshirt(item)}
                                     disabled={isItemsReadOnly}
                                     value={item.printingType || ''}
                                     onChange={(e) => {
@@ -9684,9 +10209,11 @@ function OrderManagement() {
 
                               {isCatalogItem(item) && (item.printingType || '') === 'Sublimation' && (
                                 <div style={{ flex: '0.8 1 80px', minWidth: '75px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                                  <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>Option *</label>
+                                  <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>
+                                    Option {isTshirt(item) ? '*' : ''}
+                                  </label>
                                   <select
-                                    required={isCatalogItem(item) && (item.printingType || '') === 'Sublimation'}
+                                    required={isTshirt(item) && (item.printingType || '') === 'Sublimation'}
                                     disabled={isItemsReadOnly}
                                     value={item.sublimationOption || ''}
                                     onChange={(e) => handleItemChange(item.id ?? item._id, 'sublimationOption', e.target.value)}
@@ -9701,9 +10228,11 @@ function OrderManagement() {
 
                               {isCatalogItem(item) && (
                                 <div style={{ flex: '1.1 1 115px', minWidth: '105px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                                  <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>NECKTYPE *</label>
+                                  <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>
+                                    NECKTYPE {isTshirt(item) ? '*' : ''}
+                                  </label>
                                   <select
-                                    required={isCatalogItem(item)}
+                                    required={isTshirt(item)}
                                     disabled={isItemsReadOnly}
                                     value={
                                       item.neckType
@@ -9723,77 +10252,122 @@ function OrderManagement() {
                                 </div>
                               )}
 
-                              <div style={{ flex: '1 1 95px', minWidth: '85px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                                <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>
-                                  Fabric {isCatalogItem(item) ? '*' : ''}
-                                </label>
-                                <input
-                                  type="text"
-                                  required={isCatalogItem(item)}
-                                  disabled={isItemsReadOnly}
-                                  value={item.fabric || ''}
-                                  onChange={(e) => handleItemChange(item.id ?? item._id, 'fabric', e.target.value)}
-                                  style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none', fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
-                                />
-                              </div>
-                              <div style={{ flex: '0.8 1 70px', minWidth: '60px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                                <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>Quantity *</label>
-                                <input
-                                  type="number"
-                                  required
-                                  disabled={isItemsReadOnly}
-                                  value={item.quantity || ''}
-                                  onChange={(e) => handleItemChange(item.id ?? item._id, 'quantity', e.target.value)}
-                                  style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none', fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
-                                />
-                              </div>
-                              <div style={{ flex: '0.9 1 85px', minWidth: '75px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                                <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>Price Per Piece *</label>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  required
-                                  disabled={isItemsReadOnly}
-                                  placeholder="0.00"
-                                  value={item.pricePerPiece ?? ''}
-                                  onChange={(e) => handleItemChange(item.id ?? item._id, 'pricePerPiece', e.target.value)}
-                                  style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none', fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
-                                />
-                              </div>
-                              <div style={{ flex: '0.8 1 75px', minWidth: '65px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                                <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>
-                                  Size {isCatalogItem(item) ? '*' : ''}
-                                </label>
-                                <select
-                                  required={isCatalogItem(item)}
-                                  disabled={isItemsReadOnly}
-                                  value={item.size || ''}
-                                  onChange={(e) => handleItemChange(item.id ?? item._id, 'size', e.target.value)}
-                                  style={{ padding: '8px 6px', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none', background: 'white', fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
-                                >
-                                  <option value="">Select...</option>
-                                  <option value="S">S</option>
-                                  <option value="M">M</option>
-                                  <option value="L">L</option>
-                                  <option value="XL">XL</option>
-                                  <option value="XXL">XXL</option>
-                                  <option value="XXXL">XXXL</option>
-                                  {item.size && !['S', 'M', 'L', 'XL', 'XXL', 'XXXL'].includes(item.size) && (
-                                    <option value={item.size}>{item.size}</option>
-                                  )}
-                                </select>
-                              </div>
-                              <div style={{ flex: '1 1 95px', minWidth: '85px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                                <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>Color *</label>
-                                <input
-                                  type="text"
-                                  required
-                                  disabled={isItemsReadOnly}
-                                  value={item.color || ''}
-                                  onChange={(e) => handleItemChange(item.id ?? item._id, 'color', e.target.value)}
-                                  style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none', fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
-                                />
-                              </div>
+                              {(() => {
+                                const itemCfg = getSelectedItemConfig(item);
+                                const cfgFabrics = Array.isArray(itemCfg?.fabrics) ? itemCfg.fabrics.filter(Boolean) : [];
+                                const cfgSizes = Array.isArray(itemCfg?.sizes) ? itemCfg.sizes.filter(Boolean) : [];
+                                const cfgColors = Array.isArray(itemCfg?.colors) ? itemCfg.colors.filter(Boolean) : [];
+                                const sizeOptions = cfgSizes.length > 0 ? cfgSizes : ['S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
+
+                                return (
+                                  <>
+                                    <div style={{ flex: '1 1 95px', minWidth: '85px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                      <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>
+                                        Fabric *
+                                      </label>
+                                      {cfgFabrics.length > 0 ? (
+                                        <select
+                                          required
+                                          disabled={isItemsReadOnly}
+                                          value={item.fabric || ''}
+                                          onChange={(e) => handleItemChange(item.id ?? item._id, 'fabric', e.target.value)}
+                                          style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none', background: 'white', fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
+                                        >
+                                          <option value="">Select...</option>
+                                          {cfgFabrics.map((fab) => (
+                                            <option key={fab} value={fab}>{fab}</option>
+                                          ))}
+                                          {item.fabric && !cfgFabrics.includes(item.fabric) && (
+                                            <option value={item.fabric}>{item.fabric}</option>
+                                          )}
+                                        </select>
+                                      ) : (
+                                        <input
+                                          type="text"
+                                          required
+                                          disabled={isItemsReadOnly}
+                                          value={item.fabric || ''}
+                                          onChange={(e) => handleItemChange(item.id ?? item._id, 'fabric', e.target.value)}
+                                          style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none', fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
+                                        />
+                                      )}
+                                    </div>
+                                    <div style={{ flex: '0.8 1 70px', minWidth: '60px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                      <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>Quantity *</label>
+                                      <input
+                                        type="number"
+                                        required
+                                        disabled={isItemsReadOnly}
+                                        value={item.quantity || ''}
+                                        onChange={(e) => handleItemChange(item.id ?? item._id, 'quantity', e.target.value)}
+                                        style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none', fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
+                                      />
+                                    </div>
+                                    <div style={{ flex: '0.9 1 85px', minWidth: '75px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                      <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>Price Per Piece *</label>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        required
+                                        disabled={isItemsReadOnly}
+                                        placeholder="0.00"
+                                        value={item.pricePerPiece ?? ''}
+                                        onChange={(e) => handleItemChange(item.id ?? item._id, 'pricePerPiece', e.target.value)}
+                                        style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none', fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
+                                      />
+                                    </div>
+                                    <div style={{ flex: '0.8 1 75px', minWidth: '65px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                      <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>
+                                        Size {isTshirt(item) ? '*' : ''}
+                                      </label>
+                                      <select
+                                        required={isTshirt(item)}
+                                        disabled={isItemsReadOnly}
+                                        value={item.size || ''}
+                                        onChange={(e) => handleItemChange(item.id ?? item._id, 'size', e.target.value)}
+                                        style={{ padding: '8px 6px', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none', background: 'white', fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
+                                      >
+                                        <option value="">Select...</option>
+                                        {sizeOptions.map((sz) => (
+                                          <option key={sz} value={sz}>{sz}</option>
+                                        ))}
+                                        {item.size && !sizeOptions.includes(item.size) && (
+                                          <option value={item.size}>{item.size}</option>
+                                        )}
+                                      </select>
+                                    </div>
+                                    <div style={{ flex: '1 1 95px', minWidth: '85px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                      <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>Color *</label>
+                                      {cfgColors.length > 0 ? (
+                                        <select
+                                          required
+                                          disabled={isItemsReadOnly}
+                                          value={item.color || ''}
+                                          onChange={(e) => handleItemChange(item.id ?? item._id, 'color', e.target.value)}
+                                          style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none', background: 'white', fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
+                                        >
+                                          <option value="">Select...</option>
+                                          {cfgColors.map((col) => (
+                                            <option key={col} value={col}>{col}</option>
+                                          ))}
+                                          {item.color && !cfgColors.includes(item.color) && (
+                                            <option value={item.color}>{item.color}</option>
+                                          )}
+                                        </select>
+                                      ) : (
+                                        <input
+                                          type="text"
+                                          required
+                                          disabled={isItemsReadOnly}
+                                          value={item.color || ''}
+                                          onChange={(e) => handleItemChange(item.id ?? item._id, 'color', e.target.value)}
+                                          style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none', fontSize: '13px', width: '100%', boxSizing: 'border-box' }}
+                                        />
+                                      )}
+                                    </div>
+                                  </>
+                                );
+                              })()}
                               {!isItemsReadOnly && (
                                 <button
                                   type="button"
