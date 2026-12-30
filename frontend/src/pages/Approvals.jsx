@@ -40,6 +40,7 @@ import {
   ChevronDown
 } from "lucide-react";
 import api from "../api";
+import { useLiveSync } from "../utils/liveSync";
 import { useAuth } from "../context/AuthContext";
 import { getAllEmployeeNames, getStaticEmployeeNames } from "../utils/employeeList";
 import StageAttachmentField from "../components/StageAttachmentField";
@@ -2219,6 +2220,14 @@ export default function Approvals({ defaultTab = "all" }) {
     fetchOrders();
     fetchWarehouseStocks();
   }, []);
+
+  useLiveSync(
+    () => {
+      fetchOrders(false);
+      fetchWarehouseStocks();
+    },
+    { resources: ["leads", "tasks", "stock-room"] }
+  );
 
   // Keep order-specific reservations synced whenever the selected order changes
   useEffect(() => {

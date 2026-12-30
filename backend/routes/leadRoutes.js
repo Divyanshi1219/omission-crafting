@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const router = express.Router();
 const Lead = require("../models/Lead");
 const { applyPaymentToLeadDoc, syncInvoicesFromLead } = require("../utils/paymentSync");
+const { escapeRegex } = require("../middleware/security");
 
 // Lightweight in-memory cache for fast dashboard & list queries (kept fresh via in-place upserts)
 const leadsCache = new Map();
@@ -207,10 +208,10 @@ router.get("/", async (req, res) => {
         filter.query = { $ne: "order" };
       }
     }
-    if (req.query.orderStage) {
-      filter.orderStage = new RegExp(`^${req.query.orderStage}$`, "i");
+    if (req.query.orderStage && typeof req.query.orderStage === "string") {
+      filter.orderStage = new RegExp(`^${escapeRegex(req.query.orderStage)}$`, "i");
     }
-    if (req.query.subStage) {
+    if (req.query.subStage && typeof req.query.subStage === "string") {
       const ss = req.query.subStage.toLowerCase();
       if (ss === "leads" || ss === "new") {
         filter.$or = [
@@ -221,10 +222,11 @@ router.get("/", async (req, res) => {
           { subStage: { $exists: false } }
         ];
       } else {
-        filter.subStage = new RegExp(`^${req.query.subStage.replace(/-/g, "[ -]")}$`, "i");
+        const escapedSub = escapeRegex(req.query.subStage).replace(/-/g, "[ -]");
+        filter.subStage = new RegExp(`^${escapedSub}$`, "i");
       }
     }
-    if (req.query.approvalStatus) {
+    if (req.query.approvalStatus && typeof req.query.approvalStatus === "string") {
       if (req.query.approvalStatus.toLowerCase() === "pending") {
         filter.$or = [
           { approvalStatus: "Pending" },
@@ -233,11 +235,11 @@ router.get("/", async (req, res) => {
           { approvalStatus: { $exists: false } },
         ];
       } else {
-        filter.approvalStatus = new RegExp(`^${req.query.approvalStatus}$`, "i");
+        filter.approvalStatus = new RegExp(`^${escapeRegex(req.query.approvalStatus)}$`, "i");
       }
     }
-    if (req.query.employeeName) {
-      filter.employeeName = new RegExp(`^${req.query.employeeName.trim()}$`, "i");
+    if (req.query.employeeName && typeof req.query.employeeName === "string") {
+      filter.employeeName = new RegExp(`^${escapeRegex(req.query.employeeName.trim())}$`, "i");
     }
     // Exclude heavy base64 file payloads and activityLogs from list queries unless explicitly requested (?includeFiles=true).
     // Detail view (GET /:id) and file download endpoints return the full payload on demand.

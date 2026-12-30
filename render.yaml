@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: omission-crafting-backend
+    runtime: node
+    rootDir: backend
+    plan: standard # 2 GB RAM, 1 CPU, Always-On (sized for 200-500+ active real-time users)
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: omission-uploads-disk
+      mountPath: /var/data/uploads
+      sizeGB: 10
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI
+        sync: false # Set securely in Render Dashboard -> Environment
+      - key: JWT_SECRET
+        generateValue: true
+      - key: STRICT_AUTH
+        value: "false" # Flip to "true" after all mobile users install the updated APK
+      - key: CORS_ORIGINS
+        value: "*" # Replace with your live website domain(s) once finalized
+      - key: MONGO_MAX_POOL_SIZE
+        value: "50"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "3000"
+      - key: UPLOAD_DIR
+        value: /var/data/uploads

@@ -20,6 +20,7 @@ import {
   ArrowLeft
 } from 'lucide-react';
 import api from '../api';
+import { useLiveSync } from '../utils/liveSync';
 import { useAuth } from '../context/AuthContext';
 import './LeadApprovals.css';
 
@@ -78,9 +79,9 @@ export default function LeadApprovals() {
     setTimeout(() => setToastMsg(null), 5000);
   };
 
-  const fetchOrders = async () => {
+  const fetchOrders = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await api.get('/api/leads?query=order');
       if (res.data?.data) {
         // Only submitted orders go to Lead Manager for approval. Leads and saved Drafts are strictly excluded.
@@ -99,15 +100,17 @@ export default function LeadApprovals() {
       }
     } catch (err) {
       console.error('Error fetching leads for approval:', err);
-      showToast('Failed to load orders for approval.', 'error');
+      if (!silent) showToast('Failed to load orders for approval.', 'error');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchOrders();
   }, []);
+
+  useLiveSync(() => fetchOrders(true), { resources: ["leads"] });
 
   useEffect(() => {
     if (location.state?.toast) {

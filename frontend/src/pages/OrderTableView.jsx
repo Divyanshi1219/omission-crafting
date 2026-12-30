@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api";
+import { useLiveSync } from "../utils/liveSync";
 import { useAuth } from "../context/AuthContext";
 import {
   ArrowLeft,
@@ -94,9 +95,9 @@ export default function OrderTableView() {
     }
   }, [subParam]);
 
-  const fetchLeads = async () => {
+  const fetchLeads = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await api.get('/api/leads');
       if (res.data?.data) {
         setLeads(res.data.data);
@@ -107,9 +108,11 @@ export default function OrderTableView() {
     } catch (err) {
       console.error('Failed to load orders for table view:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
+
+  useLiveSync(() => fetchLeads(true), { resources: ["leads", "tasks"] });
 
   useEffect(() => {
     fetchLeads();

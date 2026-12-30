@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { LayoutGrid, Plus, Trash2, ArrowLeft, ArrowRight, RotateCcw, AlertCircle, CheckCircle2, Paperclip, Upload, FileText, Check, ShieldCheck, CheckCircle, Clock, Edit2, X, Eye, Package, Printer, Search, Settings, Save, Sparkles, ChevronDown, Users } from 'lucide-react';
 import api from '../api';
+import { useLiveSync } from '../utils/liveSync';
 import { useAuth } from '../context/AuthContext';
 import { getAllEmployeeNames, getStaticEmployeeNames } from '../utils/employeeList';
 import StageAttachmentField from '../components/StageAttachmentField';
@@ -1088,6 +1089,8 @@ function OrderManagement() {
       })
       .catch((err) => console.error('Error fetching leads:', err));
   };
+
+  useLiveSync(fetchAllLeads, { resources: ["leads", "tasks", "invoices", "stock-room"] });
 
   const handleFileChange = (field, nameField, e) => {
     const selectedFiles = Array.from(e.target.files || []);

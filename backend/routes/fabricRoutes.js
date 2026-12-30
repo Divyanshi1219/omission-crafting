@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const Fabric = require("../models/Fabric");
+const { escapeRegex } = require("../middleware/security");
 
 const DEFAULT_FABRICS = [
   "Cotton",
@@ -57,7 +58,7 @@ router.post("/", async (req, res) => {
 
     // Check duplicate
     const existing = await Fabric.findOne({
-      name: { $regex: new RegExp(`^${trimmedName}$`, "i") },
+      name: { $regex: new RegExp(`^${escapeRegex(trimmedName)}$`, "i") },
     });
 
     if (existing) {

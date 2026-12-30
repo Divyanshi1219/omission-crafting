@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api";
+import { useLiveSync } from "../utils/liveSync";
 import { 
   LayoutGrid, 
   FileText, 
@@ -641,6 +642,24 @@ function Dashboard() {
     window.addEventListener("focus", handleFocus);
     return () => window.removeEventListener("focus", handleFocus);
   }, [activeTab]);
+
+  // Real-time Socket.IO background sync across 200+ concurrent web & mobile users
+  useLiveSync(
+    () => {
+      api.get("/api/leads")
+        .then((res) => {
+          if (res.data?.data) {
+            setRawLeads(res.data.data);
+            setLeadsLoaded(true);
+            try {
+              sessionStorage.setItem("omission_cached_leads", JSON.stringify(res.data.data));
+            } catch (_) {}
+          }
+        })
+        .catch(() => {});
+    },
+    { resources: ["leads", "tasks", "invoices", "stock-room"], syncOnFocus: false }
+  );
 
   // Matching helper for CEO Employee Overview filter
   const matchesOverviewEmployee = (lead, empName) => {

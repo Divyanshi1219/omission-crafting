@@ -20,6 +20,7 @@ import {
   ArrowRight
 } from "lucide-react";
 import api from "../../api";
+import { useLiveSync } from "../../utils/liveSync";
 import { useAuth } from "../../context/AuthContext";
 import "./StockRoom.css";
 import InventoryAnalyticsPanel from "../../components/InventoryAnalyticsPanel";
@@ -276,10 +277,12 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
   }, []);
 
   // Fetch stocks & metrics
-  const fetchStockData = async (isManualRefresh = false) => {
+  const fetchStockData = async (isManualRefresh = false, silent = false) => {
     try {
-      if (isManualRefresh) setRefreshing(true);
-      else setLoading(true);
+      if (!silent) {
+        if (isManualRefresh) setRefreshing(true);
+        else setLoading(true);
+      }
 
       const res = await api.get("/api/stock-room");
       if (res.data?.success) {
@@ -295,12 +298,16 @@ export default function StockRoom({ isEmbedded = false, isTableViewOnly = false 
       }
     } catch (err) {
       console.error("Error loading stock room data:", err);
-      showToast("Failed to load inventory data. Please try again.");
+      if (!silent) showToast("Failed to load inventory data. Please try again.");
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!silent) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
+
+  useLiveSync(() => fetchStockData(false, true), { resources: ["stock-room", "inventory", "leads"] });
 
   const fetchAllReservations = async () => {
     try {

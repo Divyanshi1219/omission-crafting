@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const Task = require("../models/Task");
+const { escapeRegex } = require("../middleware/security");
 const Lead = require("../models/Lead");
 
 // Helper to determine department from role or author
@@ -90,19 +91,20 @@ router.get("/", async (req, res) => {
       filter.status = status.toLowerCase();
     }
 
-    if (department && department !== "all") {
-      filter.department = new RegExp(department, "i");
+    if (department && typeof department === "string" && department !== "all") {
+      filter.department = new RegExp(escapeRegex(department), "i");
     }
 
-    if (search && search.trim()) {
-      const term = search.trim();
+    if (search && typeof search === "string" && search.trim()) {
+      const safeTerm = escapeRegex(search.trim());
+      const safeRegex = new RegExp(safeTerm, "i");
       filter.$or = [
-        { taskId: new RegExp(term, "i") },
-        { orderId: new RegExp(term, "i") },
-        { title: new RegExp(term, "i") },
-        { companyName: new RegExp(term, "i") },
-        { clientName: new RegExp(term, "i") },
-        { assignedTo: new RegExp(term, "i") },
+        { taskId: safeRegex },
+        { orderId: safeRegex },
+        { title: safeRegex },
+        { companyName: safeRegex },
+        { clientName: safeRegex },
+        { assignedTo: safeRegex },
       ];
     }
 

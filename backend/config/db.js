@@ -9,21 +9,25 @@ try {
 }
 
 const connectDB = async () => {
-  const uri =
-    process.env.MONGODB_URI ||
-    "mongodb+srv://ommissionit_db_user:Omission%4012345@cluster0.xmgpr25.mongodb.net/omission?appName=Cluster0&retryWrites=true&w=majority";
+  const uri = process.env.MONGODB_URI;
 
   if (!uri) {
-    console.warn("⚠️ MONGODB_URI is not set!");
+    console.error("❌ MONGODB_URI is not set! Add MONGODB_URI to backend/.env or your hosting environment variables.");
     return;
   }
 
   try {
-    const conn = await mongoose.connect(uri);
+    const conn = await mongoose.connect(uri, {
+      // Production connection pool sized for 200+ concurrent active users
+      maxPoolSize: Number(process.env.MONGO_MAX_POOL_SIZE) || 50,
+      minPoolSize: Number(process.env.MONGO_MIN_POOL_SIZE) || 5,
+      serverSelectionTimeoutMS: 10000,
+      socketTimeoutMS: 45000,
+    });
     console.log(`✅ MongoDB Connected successfully: ${conn.connection.host}`);
     console.log(`📂 Using database: ${conn.connection.name}`);
 
-    // Auto-apply database indexes & background cleanup of heavy base64 strings
+    // Ensure non-destructive query indexes for fast list & stage lookups
     try {
       const db = mongoose.connection.db;
       const leadsColl = db.collection("leads");
@@ -33,32 +37,9 @@ const connectDB = async () => {
       leadsColl.createIndex({ query: 1, updatedAt: -1 }).catch(() => {});
       leadsColl.createIndex({ orderStage: 1, subStage: 1, updatedAt: -1 }).catch(() => {});
 
-      // Sanitize oversized base64 strings from printingStageData attachments
-      leadsColl.updateMany(
-        { "printingStageData.attachments.url": { $exists: true } },
-        [
-          {
-            $set: {
-              "printingStageData.attachments": {
-                $map: {
-                  input: { $ifNull: ["$printingStageData.attachments", []] },
-                  as: "a",
-                  in: {
-                    name: { $ifNull: ["$$a.name", ""] },
-                    size: { $ifNull: ["$$a.size", ""] },
-                    type: { $ifNull: ["$$a.type", ""] },
-                    stage: "printing",
-                  },
-                },
-              },
-            },
-          },
-        ]
-      ).catch((e) => console.warn("Background printingStageData cleanup warning:", e.message));
-
-      console.log("⚡ Database indexes and storage optimizations active.");
+      console.log("⚡ Database indexes and connection pool (maxPoolSize=50) active.");
     } catch (optErr) {
-      console.warn("⚠️ Optimization setup warning:", optErr.message);
+      console.warn("⚠️ Index optimization warning:", optErr.message);
     }
   } catch (error) {
     console.error(`❌ MongoDB Connection Error: ${error.message}`);

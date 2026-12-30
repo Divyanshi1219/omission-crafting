@@ -1,3 +1,5 @@
+import api from "../api";
+
 export const getBatchKey = (order) => {
   if (!order) return "sample";
   const stage = String(order.orderStage || "").toLowerCase().trim();
@@ -89,5 +91,15 @@ export const compressAndReadFiles = (fileList) => {
           }
         })
     )
-  );
+  ).then(async (localPrepared) => {
+    try {
+      const res = await api.post("/api/uploads/base64", { files: localPrepared });
+      if (res?.data?.success && Array.isArray(res.data.files) && res.data.files.length === localPrepared.length) {
+        return res.data.files;
+      }
+    } catch (_) {
+      // Fallback seamlessly to local compressed items; backend middleware will still offload on submit
+    }
+    return localPrepared;
+  });
 };

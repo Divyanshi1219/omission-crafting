@@ -25,3 +25,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Uploaded media storage (local dev)
+backend/uploads/
+uploads/

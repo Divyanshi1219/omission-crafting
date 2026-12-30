@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api";
+import { useLiveSync } from "../utils/liveSync";
 import {
   Layers,
   Warehouse,
@@ -26,8 +27,8 @@ export default function CoordinatorDashboard() {
   const [sampleVerifTab, setSampleVerifTab] = useState("dtf");
   const [sampleStagingTab, setSampleStagingTab] = useState("dtf");
 
-  const fetchLeads = async () => {
-    setLoading(true);
+  const fetchLeads = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await api.get("/api/leads");
       if (res.data?.data) {
@@ -39,13 +40,15 @@ export default function CoordinatorDashboard() {
     } catch (err) {
       console.warn("Coordinator fetch leads warning:", err.message);
     } finally {
-      setTimeout(() => setLoading(false), 200);
+      if (!silent) setTimeout(() => setLoading(false), 200);
     }
   };
 
   useEffect(() => {
     fetchLeads();
   }, []);
+
+  useLiveSync(() => fetchLeads(true), { resources: ["leads", "tasks", "stock-room"] });
 
   const isEmbroideryOrder = (o) => {
     if (!o) return false;

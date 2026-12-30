@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
-import api from "../api";
+import api, { establishAuthSession, JWT_STORAGE_KEY } from "../api";
 
 export const getUserInitials = (name = "") => {
   const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
@@ -281,6 +281,7 @@ const resolveCoreProfileKey = (emp) => {
     try {
       if (currentUser) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(currentUser));
+        establishAuthSession(currentUser);
       }
     } catch (_) {}
   }, [currentUser]);
@@ -309,6 +310,9 @@ const resolveCoreProfileKey = (emp) => {
 
   const logout = () => {
     setIsAuthenticated(false);
+    try {
+      localStorage.removeItem(JWT_STORAGE_KEY);
+    } catch (_) {}
   };
 
   return (

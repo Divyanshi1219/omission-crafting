@@ -1,6 +1,6 @@
 import axios from "axios";
 
-const getBaseURL = () => {
+export const getBaseURL = () => {
   if (typeof window === "undefined") {
     return process.env.VITE_API_URL || "http://localhost:5001";
   }
@@ -25,8 +25,41 @@ const getBaseURL = () => {
   return import.meta.env.VITE_API_URL || "https://omission-crafting-backend.onrender.com";
 };
 
+export const JWT_STORAGE_KEY = "omission_jwt_token";
+
 const api = axios.create({
   baseURL: getBaseURL(),
 });
+
+api.interceptors.request.use((config) => {
+  try {
+    const token = typeof window !== "undefined" ? localStorage.getItem(JWT_STORAGE_KEY) : null;
+    if (token) {
+      config.headers = config.headers || {};
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  } catch (_) {}
+  return config;
+});
+
+export async function establishAuthSession(profile) {
+  if (!profile) return null;
+  try {
+    const res = await api.post("/api/auth/session", {
+      id: profile.id,
+      name: profile.name,
+      email: profile.email,
+      role: profile.role,
+      department: profile.department,
+    });
+    const token = res?.data?.token;
+    if (token && typeof window !== "undefined") {
+      localStorage.setItem(JWT_STORAGE_KEY, token);
+    }
+    return token || null;
+  } catch (_) {
+    return null;
+  }
+}
 
 export default api;
