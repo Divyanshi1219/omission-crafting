@@ -821,6 +821,16 @@ function Sidebar() {
                       <span className="submenu-dot"></span>
                       Logo Cutting
                     </NavLink>
+
+                    <NavLink
+                      to="/tasks/production-staging-room"
+                      className={({ isActive }) =>
+                        `sidebar-submenu-item ${isActive ? "active" : ""}`
+                      }
+                    >
+                      <span className="submenu-dot"></span>
+                      Staging Room
+                    </NavLink>
                   </>
                 )}
               </div>

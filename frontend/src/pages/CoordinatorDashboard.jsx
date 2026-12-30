@@ -125,7 +125,7 @@ export default function CoordinatorDashboard() {
             else stagingToPrintingDtf++;
           }
 
-          // 3. Production: From Logo Cutting to Printing (DTF Sample & Partial only)
+          // 3. Production: From Production Staging Room to Printing (DTF Sample & Partial only)
           if (
             !isEmb &&
             stageKey !== "complete" &&
@@ -399,17 +399,17 @@ export default function CoordinatorDashboard() {
               </div>
             </div>
 
-            {/* Tile 3: From Logo Cutting to Printing (Sample & Partial only) */}
+            {/* Tile 3: From Production Staging Room to Printing (Sample & Partial only) */}
             {section.key !== "complete" && (
               <div
                 className="coordinator-tile tile-production"
                 onClick={() => navigate(section.logoCuttingTargetUrl)}
                 role="button"
                 tabIndex={0}
-                title="From Logo Cutting to Printing"
+                title="From Production Staging Room to Printing"
               >
                 <div className="coordinator-tile-header">
-                  <span className="coordinator-tile-label">From Logo Cutting to Printing</span>
+                  <span className="coordinator-tile-label">From Production Staging Room to Printing</span>
                   <div className="coordinator-tile-icon-box">
                     <Scissors size={16} />
                   </div>

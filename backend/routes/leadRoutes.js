@@ -324,7 +324,18 @@ router.get("/", async (req, res) => {
             needsUpdate = true;
           }
           if (!isEmbroidery(l)) {
-            if (l.productionTaskData?.printingSubmitted === true && l.productionTaskStage !== "completed") {
+            if (l.productionTaskData?.cuttingSubmitted === true && l.productionTaskStage !== "completed") {
+              if (l.productionTaskStage !== "staging_room") {
+                l.productionTaskStage = "staging_room";
+                updates.productionTaskStage = "staging_room";
+                needsUpdate = true;
+              }
+              if (l.productionApproval?.status !== "Pending") {
+                l.productionApproval = { status: "Pending", note: "", author: "Marcus Vance", updatedAt: new Date() };
+                updates.productionApproval = l.productionApproval;
+                needsUpdate = true;
+              }
+            } else if (l.productionTaskData?.printingSubmitted === true && l.productionTaskStage !== "completed" && l.productionTaskStage !== "staging_room") {
               if (l.productionTaskStage !== "logo_cutting") {
                 l.productionTaskStage = "logo_cutting";
                 updates.productionTaskStage = "logo_cutting";
@@ -335,7 +346,7 @@ router.get("/", async (req, res) => {
                 updates.productionApproval = l.productionApproval;
                 needsUpdate = true;
               }
-            } else if (l.productionTaskStage !== "completed" && !l.productionTaskData?.printingSubmitted) {
+            } else if (l.productionTaskStage !== "completed" && l.productionTaskStage !== "staging_room" && !l.productionTaskData?.printingSubmitted) {
               if (l.productionTaskStage !== "logo_printing") {
                 l.productionTaskStage = "logo_printing";
                 updates.productionTaskStage = "logo_printing";
@@ -481,6 +492,7 @@ const formatSubStageLabel = (s) => {
   if (str === "completed-orders") return "Completed Orders";
   if (str === "logo-printing") return "Logo Printing";
   if (str === "logo-cutting") return "Logo Cutting";
+  if (str === "production-staging-room") return "Staging Room";
   return str
     .split("-")
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
@@ -1296,6 +1308,8 @@ router.patch("/:id/approval", async (req, res) => {
           lead.productionTaskData = {
             ...(lead.productionTaskData || {}),
             printingSubmitted: false,
+            cuttingSubmitted: false,
+            stagingSubmitted: false,
           };
         }
       }
@@ -1766,8 +1780,20 @@ router.patch("/:id/production-task", async (req, res) => {
         }
       }
 
+      if (stage === "staging_room" && productionTaskData?.stagingLogosCorrect === false) {
+        return res.status(400).json({
+          success: false,
+          message: "Logos are marked as not received/incorrect. Please refer back to Logo Cutting.",
+        });
+      }
+
       if (stage === "logo_printing") {
         lead.productionTaskStage = "logo_cutting";
+        lead.productionTaskData = {
+          ...(lead.productionTaskData || {}),
+          printingSubmitted: true,
+        };
+        lead.markModified("productionTaskData");
         lead.productionApproval = {
           status: "Pending",
           note: "",
@@ -1775,8 +1801,31 @@ router.patch("/:id/production-task", async (req, res) => {
           updatedAt: new Date(),
         };
         lead.markModified("productionApproval");
-      } else if (stage === "logo_cutting" || !stage) {
+      } else if (stage === "logo_cutting") {
+        lead.productionTaskStage = "staging_room";
+        lead.productionTaskData = {
+          ...(lead.productionTaskData || {}),
+          printingSubmitted: true,
+          cuttingSubmitted: true,
+        };
+        lead.markModified("productionTaskData");
+        lead.productionApproval = {
+          status: "Pending",
+          note: "",
+          author: actorName,
+          updatedAt: new Date(),
+        };
+        lead.markModified("productionApproval");
+      } else if (stage === "staging_room" || !stage) {
         lead.productionTaskStage = "completed";
+        lead.productionTaskData = {
+          ...(lead.productionTaskData || {}),
+          printingSubmitted: true,
+          cuttingSubmitted: true,
+          stagingSubmitted: true,
+          stagingApprovedAt: new Date(),
+        };
+        lead.markModified("productionTaskData");
         lead.productionApproval = {
           status: "Approved",
           note: comment || "Approved by Production Lead",
@@ -1788,7 +1837,7 @@ router.patch("/:id/production-task", async (req, res) => {
         const normStage = (lead.orderStage || "sample").toLowerCase().trim();
         const isSampleOrPartialOrder = normStage === "sample" || normStage === "partial";
         if (isSampleOrPartialOrder) {
-          // For Sample & Partial DTF, Logo Cutting approval sends the order to Coordinator ("From Logo Cutting to Printing")
+          // For Sample & Partial DTF, Production Staging Room approval sends the order to Coordinator ("From Production Staging Room to Printing")
           lead.productionHandoverComplete = false;
         } else if (lead.stockApproval?.status === "Approved") {
           // If Stock Room has also approved (Complete), advance to From Stock for Coordinator handover!
@@ -1799,13 +1848,36 @@ router.patch("/:id/production-task", async (req, res) => {
         }
       }
     } else if (action === "refer_back") {
-      if (stage === "logo_cutting") {
-        lead.productionTaskStage = "logo_printing";
+      if (stage === "staging_room") {
+        lead.productionTaskStage = "logo_cutting";
+        lead.productionTaskData = {
+          ...(lead.productionTaskData || {}),
+          cuttingSubmitted: false,
+          stagingSubmitted: false,
+        };
+        lead.markModified("productionTaskData");
+        lead.productionHandoverComplete = false;
         if (lead.productionApproval) {
           lead.productionApproval.status = "Pending";
         } else {
           lead.productionApproval = { status: "Pending", note: "", author: actorName, updatedAt: new Date() };
         }
+        lead.markModified("productionApproval");
+      } else if (stage === "logo_cutting") {
+        lead.productionTaskStage = "logo_printing";
+        lead.productionTaskData = {
+          ...(lead.productionTaskData || {}),
+          printingSubmitted: false,
+          cuttingSubmitted: false,
+          stagingSubmitted: false,
+        };
+        lead.markModified("productionTaskData");
+        if (lead.productionApproval) {
+          lead.productionApproval.status = "Pending";
+        } else {
+          lead.productionApproval = { status: "Pending", note: "", author: actorName, updatedAt: new Date() };
+        }
+        lead.markModified("productionApproval");
       } else {
         // Return to sales executive / lead manager (from logo_printing)
         lead.productionApproval = {
@@ -1831,7 +1903,7 @@ router.patch("/:id/production-task", async (req, res) => {
 
     // Record in Activity Logs
     if (!Array.isArray(lead.activityLogs)) lead.activityLogs = [];
-    const prodStageLabel = formatSubStageLabel(stage || "logo_cutting");
+    const prodStageLabel = formatSubStageLabel(stage || "staging_room");
     const nextProdLabel = formatSubStageLabel(lead.productionTaskStage || "completed");
     const logChanges = [
       `From: Production Room → ${prodStageLabel}`,
@@ -1853,6 +1925,11 @@ router.patch("/:id/production-task", async (req, res) => {
     if (productionTaskData?.sampleLogosCount !== undefined && productionTaskData.sampleLogosCount !== "") {
       logChanges.push(`For Sample: ${productionTaskData.sampleLogosCount} pcs`);
     }
+    if (stage === "staging_room" && productionTaskData?.stagingLogosCorrect !== undefined) {
+      logChanges.push(
+        `Logos Received Correct: ${productionTaskData.stagingLogosCorrect ? "Yes" : `No (Deficit: ${productionTaskData.stagingNotReceivedCount || 0} pcs)`}`
+      );
+    }
     if (comment) {
       logChanges.push(`Note: "${comment}"`);
     }
@@ -1872,6 +1949,8 @@ router.patch("/:id/production-task", async (req, res) => {
           : action === "submit"
           ? stage === "logo_printing"
             ? "Production Task - Logo Printing Submitted"
+            : stage === "logo_cutting"
+            ? "Production Task - Logo Cutting Submitted"
             : movedToFromStock
             ? "Task 1 & Task 2 Approved (Moved to From Stock)"
             : movedToPrinting
@@ -1892,7 +1971,9 @@ router.patch("/:id/production-task", async (req, res) => {
           : action === "submit"
           ? stage === "logo_printing"
             ? `Logo Printing completed by ${actorName} (Production Lead). Advanced to Logo Cutting.`
-            : `Logo Cutting & Task 2 Clearance approved by ${actorName} (Production Lead).${movedToFromStock ? ` Both Stock & Production clearances completed — Application moved to ${formatStageLabel(lead.orderStage || "sample")} → From Stock for Coordinator handover.` : movedToPrinting ? ` Both Stock & Production clearances completed — Application moved to ${formatStageLabel(lead.orderStage || "sample")} → Printing.` : ""}`
+            : stage === "logo_cutting"
+            ? `Logo Cutting completed by ${actorName} (Production Lead). Advanced to Production Staging Room.`
+            : `Production Staging Room & Task 2 Clearance approved by ${actorName} (Production Lead).${movedToFromStock ? ` Both Stock & Production clearances completed — Application moved to ${formatStageLabel(lead.orderStage || "sample")} → From Stock for Coordinator handover.` : movedToPrinting ? ` Both Stock & Production clearances completed — Application moved to ${formatStageLabel(lead.orderStage || "sample")} → Printing.` : " Sent to Floor Coordinator (From Production Staging Room to Printing)."}`
           : `Production referred back from ${prodStageLabel} by ${actorName}.`,
       changes: logChanges,
       timestamp: new Date(),
@@ -2232,6 +2313,10 @@ router.patch("/:id/stage-transition", async (req, res) => {
           lead.productionTaskData = {
             ...(lead.productionTaskData || {}),
             printingSubmitted: false,
+            cuttingSubmitted: false,
+            stagingSubmitted: false,
+            stagingLogosCorrect: true,
+            stagingNotReceivedCount: "",
             submittedToLogoCutting: false,
             receivedNoOfLogos: "yes",
             logosPrinted: "",
@@ -2390,6 +2475,13 @@ router.patch("/:id/stage-transition", async (req, res) => {
           updatedAt: new Date(),
         };
         lead.productionTaskStage = "logo_printing";
+        lead.productionTaskData = {
+          ...(lead.productionTaskData || {}),
+          printingSubmitted: false,
+          cuttingSubmitted: false,
+          stagingSubmitted: false,
+        };
+        lead.markModified("productionTaskData");
       }
     }
 
@@ -2662,7 +2754,7 @@ router.patch("/:id/coordinator-handover", async (req, res) => {
         logActionTitle = "Coordinator Saved: From Staging Room to Printing";
         logDetails = `Coordinator (${actorName}) saved handover draft for From Staging Room to Printing.`;
       }
-    } else if (route === "logo-cutting-to-printing") {
+    } else if (route === "logo-cutting-to-printing" || route === "production-staging-to-printing") {
       lead.productionHandoverData = {
         ...mergeStageAttachments(lead.productionHandoverData, handoverData),
         ...(targetAssignedTo !== undefined ? { assignedTo: targetAssignedTo } : {}),
@@ -2684,16 +2776,21 @@ router.patch("/:id/coordinator-handover", async (req, res) => {
         }
 
         logActionTitle = movedToPrinting
-          ? `Coordinator Handover: From Logo Cutting to Printing (Moved to ${activeStageLabel} → Printing)`
-          : "Coordinator Handover: From Logo Cutting to Printing (Awaiting Stock Handover)";
+          ? `Coordinator Handover: From Production Staging Room to Printing (Moved to ${activeStageLabel} → Printing)`
+          : "Coordinator Handover: From Production Staging Room to Printing (Awaiting Stock Handover)";
         logStageLabel = movedToPrinting ? `${activeStageLabel} → Printing` : "Awaiting Stock Staging Handover";
         logDetails = movedToPrinting
-          ? `Coordinator (${actorName}) delivered cut logos from Production Logo Cutting to Printing. Both Stock & Production handovers are complete — order moved to ${activeStageLabel} → Printing.`
-          : `Coordinator (${actorName}) delivered cut logos from Production Logo Cutting to Printing. Order will move to ${activeStageLabel} → Printing once Stock Staging handover is also approved.`;
-        logChanges.push("From: Coordinator → From Logo Cutting to Printing");
+          ? `Coordinator (${actorName}) delivered logos from Production Staging Room to Printing. Both Stock & Production handovers are complete — order moved to ${activeStageLabel} → Printing.`
+          : `Coordinator (${actorName}) delivered logos from Production Staging Room to Printing. Order will move to ${activeStageLabel} → Printing once Stock Staging handover is also approved.`;
+        logChanges.push("From: Coordinator → From Production Staging Room to Printing");
         logChanges.push(movedToPrinting ? `To: ${activeStageLabel} → Printing` : "Status: Production Handover Complete (Waiting for Stock Staging Handover)");
       } else if (action === "refer_back") {
-        lead.productionTaskStage = "logo_cutting";
+        lead.productionTaskStage = "staging_room";
+        lead.productionTaskData = {
+          ...(lead.productionTaskData || {}),
+          stagingSubmitted: false,
+        };
+        lead.markModified("productionTaskData");
         lead.productionApproval = {
           status: "Pending",
           note: comment,
@@ -2701,14 +2798,14 @@ router.patch("/:id/coordinator-handover", async (req, res) => {
           updatedAt: new Date(),
         };
         lead.productionHandoverComplete = false;
-        logActionTitle = "Coordinator Referred Back to Production Logo Cutting";
-        logStageLabel = "Production Task → Logo Cutting";
-        logDetails = `Coordinator (${actorName}) referred order back from From Logo Cutting to Printing to Production Logo Cutting.`;
-        logChanges.push("From: Coordinator → From Logo Cutting to Printing");
-        logChanges.push("To: Production Room → Logo Cutting");
+        logActionTitle = "Coordinator Referred Back to Production Staging Room";
+        logStageLabel = "Production Task → Staging Room";
+        logDetails = `Coordinator (${actorName}) referred order back from From Production Staging Room to Printing to Production Staging Room.`;
+        logChanges.push("From: Coordinator → From Production Staging Room to Printing");
+        logChanges.push("To: Production Room → Staging Room");
       } else {
-        logActionTitle = "Coordinator Saved: From Logo Cutting to Printing";
-        logDetails = `Coordinator (${actorName}) saved handover draft for From Logo Cutting to Printing.`;
+        logActionTitle = "Coordinator Saved: From Production Staging Room to Printing";
+        logDetails = `Coordinator (${actorName}) saved handover draft for From Production Staging Room to Printing.`;
       }
     } else {
       return res.status(400).json({ success: false, message: `Unsupported coordinator handover route: ${route}` });

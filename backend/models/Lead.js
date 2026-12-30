@@ -298,7 +298,7 @@ const leadSchema = new mongoose.Schema(
     },
     productionTaskStage: {
       type: String,
-      default: "logo_printing", // "logo_printing", "logo_cutting", "completed"
+      default: "logo_printing", // "logo_printing", "logo_cutting", "staging_room", "completed"
     },
     productionTaskData: {
       type: mongoose.Schema.Types.Mixed,

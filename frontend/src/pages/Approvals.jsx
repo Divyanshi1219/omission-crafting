@@ -135,6 +135,7 @@ export default function Approvals({ defaultTab = "all" }) {
       return [
         { key: "logo-printing", label: "Logo Printing", path: "/tasks/logo-printing" },
         { key: "logo-cutting", label: "Logo Cutting", path: "/tasks/logo-cutting" },
+        { key: "production-staging-room", label: "Staging Room", path: "/tasks/production-staging-room" },
       ];
     }
     return [
@@ -143,6 +144,7 @@ export default function Approvals({ defaultTab = "all" }) {
       { key: "staging-room", label: "Staging Room", path: "/tasks/staging-room" },
       { key: "logo-printing", label: "Logo Printing", path: "/tasks/logo-printing" },
       { key: "logo-cutting", label: "Logo Cutting", path: "/tasks/logo-cutting" },
+      { key: "production-staging-room", label: "Staging Room (Production)", path: "/tasks/production-staging-room" },
     ];
   }, [isStockProfile, isProdProfile, isCoordinator]);
 
@@ -615,6 +617,11 @@ export default function Approvals({ defaultTab = "all" }) {
       setProdLogoCuttingAttachments(
         getStageAttachmentList(selectedOrder.productionTaskData, activeBatchKey, "logoCutting")
       );
+      setProdStagingRoomAttachments(
+        getStageAttachmentList(selectedOrder.productionTaskData, activeBatchKey, "stagingRoom")
+      );
+      setProdStagingLogosCorrect(selectedOrder.productionTaskData?.stagingLogosCorrect === false ? "no" : "yes");
+      setProdStagingNotReceivedCount(selectedOrder.productionTaskData?.stagingNotReceivedCount || "");
     }
   }, [selectedOrder]);
 
@@ -633,6 +640,9 @@ export default function Approvals({ defaultTab = "all" }) {
   const [coordStagingToPrintingAttachments, setCoordStagingToPrintingAttachments] = useState([]);
   const [prodLogoPrintingAttachments, setProdLogoPrintingAttachments] = useState([]);
   const [prodLogoCuttingAttachments, setProdLogoCuttingAttachments] = useState([]);
+  const [prodStagingRoomAttachments, setProdStagingRoomAttachments] = useState([]);
+  const [prodStagingLogosCorrect, setProdStagingLogosCorrect] = useState("yes"); // "yes" | "no"
+  const [prodStagingNotReceivedCount, setProdStagingNotReceivedCount] = useState("");
 
   // Staging room state
   const [stagingSampleCorrect, setStagingSampleCorrect] = useState("yes"); // "yes" | "no"
@@ -671,6 +681,14 @@ export default function Approvals({ defaultTab = "all" }) {
       return "completed";
     }
 
+    // Move to staging_room if logo cutting has been submitted or stage is staging_room
+    if (
+      order.productionTaskStage === "staging_room" ||
+      order.productionTaskData?.cuttingSubmitted === true
+    ) {
+      return "staging_room";
+    }
+
     // Only move to logo_cutting if logo printing has been submitted or stage is logo_cutting
     if (
       order.productionTaskStage === "logo_cutting" ||
@@ -688,6 +706,7 @@ export default function Approvals({ defaultTab = "all" }) {
   const getProductionStageBadgeInfo = (order) => {
     const stage = getProductionStage(order);
     if (stage === "completed") return { label: "Completed", color: "#059669", bg: "#f8fafc", border: "#cbd5e1" };
+    if (stage === "staging_room") return { label: "Staging Room", color: "#334155", bg: "#f8fafc", border: "#cbd5e1" };
     if (stage === "logo_cutting") return { label: "Logo Cutting", color: "#334155", bg: "#f8fafc", border: "#cbd5e1" };
     return { label: "Logo Printing", color: "#334155", bg: "#f8fafc", border: "#cbd5e1" };
   };
@@ -720,9 +739,8 @@ export default function Approvals({ defaultTab = "all" }) {
       ) {
         resolvedRoute = "printing-to-staging";
       } else if (
-        prodStage === "logo_cutting" ||
         prodStage === "completed" ||
-        selectedOrder.productionTaskData?.submittedToLogoCutting === true
+        selectedOrder.productionApproval?.status === "Approved"
       ) {
         resolvedRoute = "logo-cutting-to-printing";
       } else if (
@@ -749,10 +767,10 @@ export default function Approvals({ defaultTab = "all" }) {
       deliverTo = isEmb ? "Pending Dispatch" : "Production Printing Floor";
       cardTitle = isEmb ? "From Stock (Staging Room to Pending Dispatch)" : "From Stock (Staging Room to Printing)";
       submitButtonText = isEmb ? "Deliver to Pending Dispatch" : "Deliver to Printing Floor";
-    } else if (resolvedRoute === "logo-cutting-to-printing") {
-      pickFrom = "Production (Logo Cutting Line)";
+    } else if (resolvedRoute === "logo-cutting-to-printing" || resolvedRoute === "production-staging-to-printing") {
+      pickFrom = "Production Staging Room";
       deliverTo = "Production Printing Floor";
-      cardTitle = "From Production (Logo Cutting to Printing)";
+      cardTitle = "From Production Staging Room to Printing";
       submitButtonText = "Deliver Logos to Printing Floor";
     } else if (resolvedRoute === "printing-to-staging") {
       pickFrom = "Production Printing Floor";
@@ -1417,15 +1435,17 @@ export default function Approvals({ defaultTab = "all" }) {
     if (!selectedOrder) return;
     const orderId = selectedOrder._id || selectedOrder.id;
 
-    if (roleView === "production" || currentTaskTab === "logo-printing" || currentTaskTab === "logo-cutting") {
+    if (roleView === "production" || currentTaskTab === "logo-printing" || currentTaskTab === "logo-cutting" || currentTaskTab === "production-staging-room") {
       if (currentTaskTab === "all") {
-        alert("Cannot submit or refer back from ALL view. Please select Logo Printing or Logo Cutting.");
+        alert("Cannot submit or refer back from ALL view. Please select Logo Printing, Logo Cutting, or Staging Room.");
         return;
       }
 
       const activeProdStage = currentTaskTab === "logo-printing"
         ? "logo_printing"
-        : "logo_cutting";
+        : currentTaskTab === "logo-cutting"
+        ? "logo_cutting"
+        : "staging_room";
 
       const isPartialStage = selectedOrder?.orderStage === "partial" || String(selectedOrder?.currentStageId || selectedOrder?.stageId || "").startsWith("PRT");
       const isCompleteStage = selectedOrder?.orderStage === "complete" || String(selectedOrder?.currentStageId || selectedOrder?.stageId || "").startsWith("CMP");
@@ -1473,11 +1493,20 @@ export default function Approvals({ defaultTab = "all" }) {
         }
       }
 
+      if (actionType === "submit" && activeProdStage === "staging_room") {
+        if (prodStagingLogosCorrect === "no") {
+          alert("Logos are marked as not received/incorrect. Please refer back to Logo Cutting.");
+          return;
+        }
+      }
+
       if (actionType === "refer_back" && !prodForm.note.trim()) {
         alert(
           activeProdStage === "logo_printing"
             ? "Please provide production remarks/feedback explaining why this order is being referred back to Sales."
-            : "Please provide production remarks/feedback explaining why this order is being referred back to Logo Printing."
+            : activeProdStage === "logo_cutting"
+            ? "Please provide production remarks/feedback explaining why this order is being referred back to Logo Printing."
+            : "Please provide production remarks/feedback explaining why this order is being referred back to Logo Cutting."
         );
         return;
       }
@@ -1485,10 +1514,18 @@ export default function Approvals({ defaultTab = "all" }) {
       setSubmittingAction(true);
       try {
         const activeBatchKey = getBatchKey(selectedOrder);
-        const prodAttachmentKey = activeProdStage === "logo_printing" ? "logoPrinting" : "logoCutting";
-        const prodAttachmentFiles = activeProdStage === "logo_printing"
-          ? prodLogoPrintingAttachments
-          : prodLogoCuttingAttachments;
+        const prodAttachmentKey =
+          activeProdStage === "logo_printing"
+            ? "logoPrinting"
+            : activeProdStage === "logo_cutting"
+            ? "logoCutting"
+            : "stagingRoom";
+        const prodAttachmentFiles =
+          activeProdStage === "logo_printing"
+            ? prodLogoPrintingAttachments
+            : activeProdStage === "logo_cutting"
+            ? prodLogoCuttingAttachments
+            : prodStagingRoomAttachments;
         const payload = {
           action: actionType,
           stage: activeProdStage,
@@ -1497,6 +1534,15 @@ export default function Approvals({ defaultTab = "all" }) {
           assignedTo: prodForm.assignedTo || selectedOrder?.assignedTo || "",
           productionTaskData: {
             printingSubmitted: activeProdStage === "logo_printing" ? (actionType === "submit") : true,
+            cuttingSubmitted:
+              activeProdStage === "logo_cutting"
+                ? (actionType === "submit")
+                : activeProdStage === "staging_room"
+                ? (actionType === "refer_back" ? false : true)
+                : false,
+            stagingSubmitted: activeProdStage === "staging_room" ? (actionType === "submit") : false,
+            stagingLogosCorrect: prodStagingLogosCorrect !== "no",
+            stagingNotReceivedCount: prodStagingLogosCorrect === "no" ? (Number(prodStagingNotReceivedCount) || 0) : 0,
             receivedNoOfLogos: prodForm.receivedNoOfLogos !== "no",
             logosPrinted: prodForm.logosPrinted !== "" ? Number(prodForm.logosPrinted) : "",
             logosGivenForCutting: prodForm.logosGivenForCutting !== "" ? Number(prodForm.logosGivenForCutting) : "",
@@ -1529,8 +1575,12 @@ export default function Approvals({ defaultTab = "all" }) {
             actionType === "submit"
               ? (activeProdStage === "logo_printing"
                   ? `Order #${selectedOrder.orderId || "Order"} submitted to Logo Cutting!`
-                  : `Order #${selectedOrder.orderId || "Order"} logo cutting cleared & approved!`)
-              : (activeProdStage === "logo_cutting"
+                  : activeProdStage === "logo_cutting"
+                  ? `Order #${selectedOrder.orderId || "Order"} submitted to Staging Room!`
+                  : `Order #${selectedOrder.orderId || "Order"} staging room cleared & approved! Sent to Floor Coordinator.`)
+              : (activeProdStage === "staging_room"
+                  ? `Order #${selectedOrder.orderId || "Order"} referred back to Logo Cutting.`
+                  : activeProdStage === "logo_cutting"
                   ? `Order #${selectedOrder.orderId || "Order"} referred back to Logo Printing.`
                   : `Order #${selectedOrder.orderId || "Order"} referred back to Sales.`)
           );
@@ -1540,11 +1590,17 @@ export default function Approvals({ defaultTab = "all" }) {
           navigate(
             activeProdStage === "logo_printing" && actionType === "submit"
               ? "/tasks/logo-cutting"
+              : activeProdStage === "logo_cutting" && actionType === "submit"
+              ? "/tasks/production-staging-room"
+              : activeProdStage === "staging_room" && actionType === "refer_back"
+              ? "/tasks/logo-cutting"
               : activeProdStage === "logo_cutting" && actionType === "refer_back"
               ? "/tasks/logo-printing"
               : activeProdStage === "logo_printing"
               ? "/tasks/logo-printing"
-              : "/tasks/logo-cutting"
+              : activeProdStage === "logo_cutting"
+              ? "/tasks/logo-cutting"
+              : "/tasks/production-staging-room"
           );
           fetchOrders();
         }
@@ -2261,7 +2317,7 @@ export default function Approvals({ defaultTab = "all" }) {
 
   // Select an order to review
   const handleSelectOrder = async (order) => {
-    if (currentTaskTab === "logo-printing" || currentTaskTab === "logo-cutting" || isProdProfile) {
+    if (currentTaskTab === "logo-printing" || currentTaskTab === "logo-cutting" || currentTaskTab === "production-staging-room" || isProdProfile) {
       setRoleView("production");
     } else if (currentTaskTab === "verification" || currentTaskTab === "ready-to-pick" || currentTaskTab === "staging-room" || isStockProfile || isCoordinator) {
       setRoleView("stock");
@@ -2367,6 +2423,7 @@ export default function Approvals({ defaultTab = "all" }) {
     if (
       currentTaskTab === "logo-printing" ||
       currentTaskTab === "logo-cutting" ||
+      currentTaskTab === "production-staging-room" ||
       roleView === "production" ||
       isProdProfile
     ) {
@@ -2444,6 +2501,8 @@ export default function Approvals({ defaultTab = "all" }) {
         if (isOrderEmbroidery(order) || getProductionStage(order) !== "logo_printing") return false;
       } else if (currentTaskTab === "logo-cutting") {
         if (isOrderEmbroidery(order) || getProductionStage(order) !== "logo_cutting") return false;
+      } else if (currentTaskTab === "production-staging-room") {
+        if (isOrderEmbroidery(order) || getProductionStage(order) !== "staging_room") return false;
       } else if (currentTaskTab === "verification") {
         // DTF Verification
         if (isOrderEmbroidery(order) || getStockStage(order) !== "verification") return false;
@@ -2715,6 +2774,8 @@ export default function Approvals({ defaultTab = "all" }) {
                     ? "Search logo printing..."
                     : currentTaskTab === "logo-cutting"
                     ? "Search logo cutting..."
+                    : currentTaskTab === "production-staging-room"
+                    ? "Search production staging room..."
                     : "Search tasks..."
                 }
                 value={searchTerm}
@@ -2858,8 +2919,8 @@ export default function Approvals({ defaultTab = "all" }) {
                     </tr>
                   )}
 
-                  {/* LOGO CUTTING TABLE HEADERS */}
-                  {currentTaskTab === "logo-cutting" && (
+                  {/* LOGO CUTTING & PRODUCTION STAGING ROOM TABLE HEADERS */}
+                  {(currentTaskTab === "logo-cutting" || currentTaskTab === "production-staging-room") && (
                     <tr>
                       <th>Stage ID</th>
                       <th>Order ID</th>
@@ -3362,9 +3423,9 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                       }
 
                       /* =========================================================================
-                         4. LOGO CUTTING (Production Lead Task)
+                         4. LOGO CUTTING & PRODUCTION STAGING ROOM (Production Lead Tasks)
                          ========================================================================= */
-                      if (currentTaskTab === "logo-cutting") {
+                      if (currentTaskTab === "logo-cutting" || currentTaskTab === "production-staging-room") {
                         const logoDesignFile = order.logoDesign || order.attachment;
                         const logoDesignName = order.logoDesignName || order.attachmentName || "";
                         const digitalDesignFile = order.digitalDesign;
@@ -3375,7 +3436,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                             key={order._id || order.id}
                             onClick={() => handleSelectOrder(order)}
                             style={{ cursor: "pointer" }}
-                            title="Click to review and cut logos"
+                            title={currentTaskTab === "production-staging-room" ? "Click to verify logos in Production Staging Room" : "Click to review and cut logos"}
                           >
                             <td>
                               <span
@@ -4010,6 +4071,9 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                         const isLogoCuttingNotReceived =
                           (currentTaskTab === "logo-cutting" || getProductionStage(selectedOrder) === "logo_cutting") &&
                           prodForm.receivedNoOfLogos === "no";
+                        const isProdStagingNotCorrect =
+                          (currentTaskTab === "production-staging-room" || getProductionStage(selectedOrder) === "staging_room") &&
+                          prodStagingLogosCorrect === "no";
 
                         const isPartialStage = selectedOrder?.orderStage === "partial" || String(selectedOrder?.currentStageId || selectedOrder?.stageId || "").startsWith("PRT");
                         const isCompleteStage = selectedOrder?.orderStage === "complete" || String(selectedOrder?.currentStageId || selectedOrder?.stageId || "").startsWith("CMP");
@@ -4065,6 +4129,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                             (roleView === "stock" && (isReadyToPickNotReceived || isStagingNotCorrect || isPartialStockAllocationMismatch)) ||
                             (roleView === "production" && (
                               isLogoCuttingNotReceived ||
+                              isProdStagingNotCorrect ||
                               isPrintedExceeded ||
                               isForCuttingExceeded ||
                               isCuttingGreaterThanPrinted ||
@@ -4101,7 +4166,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                   ? `Logos for cutting (${prodForm.logosGivenForCutting} pcs) cannot exceed printed logos (${prodForm.logosPrinted} pcs). Submit is disabled.`
                                   : isCuttingReceivedExceeded || isCuttingSampleExceeded
                                   ? `Logos count cannot exceed the batch limit of ${targetBatchLimit} pcs. Submit is disabled.`
-                                  : isReadyToPickNotReceived || isStagingNotCorrect || isLogoCuttingNotReceived
+                                  : isReadyToPickNotReceived || isStagingNotCorrect || isLogoCuttingNotReceived || isProdStagingNotCorrect
                                   ? "Sample/Logos marked as not received or incorrect. Submit is not clickable; only Save and Refer Back are available."
                                   : isPartialStockAllocationMismatch
                                   ? (totalAllocatedStockBatch > stockBatchTarget
@@ -4126,6 +4191,8 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                                 : (currentTaskTab === "logo-printing"
                                   ? "Submit to Logo Cutting"
                                   : currentTaskTab === "logo-cutting"
+                                  ? "Submit to Staging Room"
+                                  : currentTaskTab === "production-staging-room"
                                   ? "Submit Clearance"
                                   : (selectedOrder.productionApproval?.status === "Approved" || selectedOrder.productionTaskStage === "completed")
                                   ? "Update & Submit"
@@ -5483,7 +5550,11 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
               {(() => {
                 const activeProdStage = currentTaskTab === "all"
                   ? getProductionStage(selectedOrder)
-                  : (currentTaskTab === "logo-printing" ? "logo_printing" : "logo_cutting");
+                  : (currentTaskTab === "logo-printing"
+                    ? "logo_printing"
+                    : currentTaskTab === "logo-cutting"
+                    ? "logo_cutting"
+                    : "staging_room");
                 const isViewOnlyProd = currentTaskTab === "all" || getProductionStage(selectedOrder) === "completed";
                 const stageBadge = getProductionStageBadgeInfo(selectedOrder);
                 const isPartial = selectedOrder?.orderStage === "partial" || String(selectedOrder?.currentStageId || selectedOrder?.stageId || "").startsWith("PRT");
@@ -5512,6 +5583,8 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                             ? "Logo Printing"
                             : currentTaskTab === "logo-cutting"
                             ? "Logo Cutting"
+                            : currentTaskTab === "production-staging-room"
+                            ? "Staging Room"
                             : `Production (${stageBadge.label})`}
                         </h3>
                       </div>
@@ -5879,7 +5952,11 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                     </div>
 
                     {/* STAGE 2: LOGO CUTTING SECTION */}
-                    {(activeProdStage === "logo_cutting" || currentTaskTab === "logo-cutting" || (currentTaskTab === "all" && (selectedOrder.productionTaskStage === "logo_cutting" || selectedOrder.productionTaskStage === "completed"))) && (
+                    {(activeProdStage === "logo_cutting" ||
+                      currentTaskTab === "logo-cutting" ||
+                      activeProdStage === "staging_room" ||
+                      currentTaskTab === "production-staging-room" ||
+                      (currentTaskTab === "all" && ["logo_cutting", "staging_room", "completed"].includes(selectedOrder.productionTaskStage))) && (
                       <div style={{ marginBottom: "20px", borderTop: "1px solid #e2e8f0", paddingTop: "18px" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "14px" }}>
                           <Scissors size={16} color="#334155" />
@@ -6031,20 +6108,169 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                           </div>
                         </div>
 
-                        {/* Logo Cutting: View Logo Printing attachments + upload Logo Cutting attachments */}
+                        {/* Logo Cutting: View Logo Printing attachments + upload Logo Cutting attachments (when in Logo Cutting) */}
+                        {(activeProdStage === "logo_cutting" || currentTaskTab === "logo-cutting") && (
+                          <StageAttachmentField
+                            showPrevious={true}
+                            previousLabel="Attachments from Logo Printing:"
+                            previousAttachments={prodLogoPrintingAttachments}
+                            showUpload={true}
+                            readOnly={isViewOnlyProd || activeProdStage !== "logo_cutting"}
+                            attachments={prodLogoCuttingAttachments}
+                            uploadLabel="Logo Cutting Attachments (Optional):"
+                            inputId="prodLogoCuttingUploadInput"
+                            onAddFiles={(files) => setProdLogoCuttingAttachments((prev) => [...prev, ...files])}
+                            onRemoveFile={(idx) => setProdLogoCuttingAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                            onPreview={openAttachmentPreview}
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {/* STAGE 3: PRODUCTION STAGING ROOM CLEARANCE & VERIFICATION */}
+                    {(activeProdStage === "staging_room" ||
+                      currentTaskTab === "production-staging-room" ||
+                      (currentTaskTab === "all" && (selectedOrder.productionTaskStage === "staging_room" || selectedOrder.productionTaskStage === "completed"))) && (
+                      <div
+                        style={{
+                          marginBottom: "20px",
+                          paddingTop: "18px",
+                          borderTop: "1px solid #e2e8f0",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "18px"
+                        }}
+                      >
                         <StageAttachmentField
                           showPrevious={true}
-                          previousLabel="Attachments from Logo Printing:"
-                          previousAttachments={prodLogoPrintingAttachments}
+                          previousLabel="Attachments from Logo Cutting:"
+                          previousAttachments={prodLogoCuttingAttachments}
                           showUpload={true}
-                          readOnly={isViewOnlyProd || activeProdStage !== "logo_cutting"}
-                          attachments={prodLogoCuttingAttachments}
-                          uploadLabel="Logo Cutting Attachments (Optional):"
-                          inputId="prodLogoCuttingUploadInput"
-                          onAddFiles={(files) => setProdLogoCuttingAttachments((prev) => [...prev, ...files])}
-                          onRemoveFile={(idx) => setProdLogoCuttingAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                          readOnly={isViewOnlyProd || activeProdStage !== "staging_room"}
+                          attachments={prodStagingRoomAttachments}
+                          uploadLabel="Staging Room Attachments (Optional):"
+                          inputId="prodStagingRoomUploadInput"
+                          onAddFiles={(files) => setProdStagingRoomAttachments((prev) => [...prev, ...files])}
+                          onRemoveFile={(idx) => setProdStagingRoomAttachments((prev) => prev.filter((_, i) => i !== idx))}
                           onPreview={openAttachmentPreview}
                         />
+
+                        <div>
+                          <h4
+                            style={{
+                              margin: "0 0 14px 0",
+                              fontSize: "15px",
+                              fontWeight: 600,
+                              color: "#1e293b",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "8px"
+                            }}
+                          >
+                            <Boxes size={17} />
+                            Staging Verification
+                          </h4>
+
+                          {/* Question: Logos Received Correct? */}
+                          <div style={{ marginBottom: "16px" }}>
+                            <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#475569", marginBottom: "8px" }}>
+                              {isPartial
+                                ? `Logos Received Correct? (Full Order - ${targetBatchQty} pcs)`
+                                : isComplete
+                                ? `Logos Received Correct? (Remaining Batch - ${targetBatchQty} pcs)`
+                                : `Sample Logos Received Correct? (${targetBatchQty} pcs)`}
+                            </label>
+                            {isViewOnlyProd || activeProdStage !== "staging_room" ? (
+                              <span style={{ fontWeight: 600, color: "#1e293b", fontSize: "13.5px" }}>
+                                {prodStagingLogosCorrect === "yes" ? "Yes" : `No (${prodStagingNotReceivedCount || 0} pcs)`}
+                              </span>
+                            ) : (
+                              <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+                                <button
+                                  type="button"
+                                  onClick={() => setProdStagingLogosCorrect("yes")}
+                                  style={{
+                                    padding: "8px 18px",
+                                    borderRadius: "6px",
+                                    fontSize: "13.5px",
+                                    fontWeight: 600,
+                                    border: prodStagingLogosCorrect === "yes" ? "2px solid #0f172a" : "1px solid #cbd5e1",
+                                    background: "#ffffff",
+                                    color: "#0f172a",
+                                    cursor: "pointer",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "6px"
+                                  }}
+                                >
+                                  <CheckCircle size={15} />
+                                  Yes
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setProdStagingLogosCorrect("no")}
+                                  style={{
+                                    padding: "8px 18px",
+                                    borderRadius: "6px",
+                                    fontSize: "13.5px",
+                                    fontWeight: 600,
+                                    border: prodStagingLogosCorrect === "no" ? "2px solid #0f172a" : "1px solid #cbd5e1",
+                                    background: "#ffffff",
+                                    color: "#0f172a",
+                                    cursor: "pointer",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "6px"
+                                  }}
+                                >
+                                  <AlertCircle size={15} />
+                                  No
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* IF NO: How many not received */}
+                          {prodStagingLogosCorrect === "no" && (
+                            <div style={{ marginTop: "16px" }}>
+                              <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#475569", marginBottom: "6px" }}>
+                                Quantity Not Received:
+                              </label>
+                              {isViewOnlyProd || activeProdStage !== "staging_room" ? (
+                                <span style={{ fontWeight: 600, color: "#1e293b", fontSize: "14px" }}>
+                                  {prodStagingNotReceivedCount || 0} pcs
+                                </span>
+                              ) : (
+                                <div style={{ maxWidth: "240px" }}>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    placeholder="Quantity"
+                                    value={prodStagingNotReceivedCount}
+                                    onChange={(e) => setProdStagingNotReceivedCount(e.target.value)}
+                                    style={{
+                                      width: "100%",
+                                      padding: "8px 12px",
+                                      borderRadius: "6px",
+                                      border: "1px solid #cbd5e1",
+                                      fontSize: "13.5px",
+                                      fontWeight: 500,
+                                      color: "#1e293b",
+                                      background: "#ffffff",
+                                      outline: "none"
+                                    }}
+                                  />
+                                </div>
+                              )}
+                              {!isViewOnlyProd && activeProdStage === "staging_room" && (
+                                <div style={{ marginTop: "10px", padding: "8px 12px", borderRadius: "6px", background: "#fef2f2", border: "1px solid #fecaca", color: "#dc2626", fontSize: "12.5px", fontWeight: 500 }}>
+                                  Logos marked as incorrect/missing. Please provide remarks below and click <strong>Refer Back</strong> to return this order to Logo Cutting.
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
 
@@ -6677,12 +6903,16 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                     });
                   }
 
-                  // 4. Production Room Flow (Logo Printing -> Logo Cutting -> Task 2 Approved)
+                  // 4. Production Room Flow (Logo Printing -> Logo Cutting -> Staging Room -> Task 2 Approved)
                   const prStage = (d.productionTaskStage || "").toLowerCase();
                   const prData = d.productionTaskData || {};
                   const isLogoPrintingDone =
                     prData.printingSubmitted ||
-                    ["logo_cutting", "completed"].includes(prStage) ||
+                    ["logo_cutting", "staging_room", "completed"].includes(prStage) ||
+                    d.productionApproval?.status === "Approved";
+                  const isLogoCuttingDone =
+                    prData.cuttingSubmitted ||
+                    ["staging_room", "completed"].includes(prStage) ||
                     d.productionApproval?.status === "Approved";
                   const isProdApproved =
                     prStage === "completed" || d.productionApproval?.status === "Approved";
@@ -6709,12 +6939,31 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                     });
                   }
 
+                  if (isOrd && isLogoCuttingDone && !hasLogMatching(/Logo Cutting Submitted|Logo Cutting Completed/i)) {
+                    const cutChanges = [
+                      "From: Production Room → Logo Cutting",
+                      "To: Production Room → Staging Room",
+                    ];
+                    if (prData.sampleLogosCount !== undefined && prData.sampleLogosCount !== "") {
+                      cutChanges.push(`Logos Cut: ${prData.sampleLogosCount} pcs`);
+                    }
+                    combinedLogs.push({
+                      action: "Production Room - Logo Cutting Completed (Moved to Staging Room)",
+                      stage: "Production Room → Staging Room",
+                      performedBy: d.productionApproval?.author || "Marcus Vance",
+                      role: "Production Lead",
+                      details: `Logo Cutting completed in Production Room by ${d.productionApproval?.author || "Marcus Vance"} (Production Lead). Moved to Production Staging Room.`,
+                      changes: cutChanges,
+                      timestamp: d.productionApproval?.updatedAt || d.updatedAt || d.createdAt,
+                    });
+                  }
+
                   if (isOrd && isProdApproved && !hasLogMatching(/Task 2 - Production Approved|Task 2 - Production Room Approved/i)) {
                     const prAuthor = d.productionApproval?.author || "Marcus Vance";
                     const prNote = d.productionApproval?.note || "Approved by Production Lead";
                     const prApproveChanges = [
-                      "From: Production Room → Logo Cutting",
-                      "To: Task 2 Production Room Clearance Approved (Released to Sample → Stock / Printing)",
+                      "From: Production Room → Staging Room",
+                      "To: Task 2 Production Room Clearance Approved (Sent to Floor Coordinator)",
                       "Task 2 Status: Approved",
                     ];
                     if (prData.logosForPrinting !== undefined && prData.logosForPrinting !== "") {
@@ -6731,7 +6980,7 @@ if (currentTaskTab === "staging-room" || currentTaskTab === "embroidery-staging-
                       stage: "Production Room → Approved",
                       performedBy: prAuthor,
                       role: "Production Lead",
-                      details: `Logo Cutting completed and Task 2 (Production Room Clearance) approved by ${prAuthor} (Production Lead). DTF / Logo samples released to Sample → Stock / Printing.`,
+                      details: `Production Staging Room verification completed and Task 2 (Production Room Clearance) approved by ${prAuthor} (Production Lead). Released to Floor Coordinator.`,
                       changes: prApproveChanges,
                       timestamp: d.productionApproval?.updatedAt || d.updatedAt || d.createdAt,
                     });

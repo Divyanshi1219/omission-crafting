@@ -537,7 +537,7 @@ const STAGE_ROUTE_MAP = {
   '/order/sample/stock': 'Stock',
   '/order/sample/ready-to-pick': 'From Stock',
   '/order/sample/ready-to-pickup': 'From Stock',
-  '/order/sample/ready-to-pick-production': 'From Logo Cutting to Printing',
+  '/order/sample/ready-to-pick-production': 'From Production Staging Room to Printing',
   '/order/sample/coord-total': 'Total Pick Ups (Sample)',
   '/order/sample/printing': 'Printing',
   '/order/sample/ready-to-pick-up': 'From Printing',
@@ -554,7 +554,7 @@ const STAGE_ROUTE_MAP = {
   '/order/partial/stock': 'Stock',
   '/order/partial/ready-to-pick': 'From Stock',
   '/order/partial/ready-to-pickup': 'From Stock',
-  '/order/partial/ready-to-pick-production': 'From Logo Cutting to Printing',
+  '/order/partial/ready-to-pick-production': 'From Production Staging Room to Printing',
   '/order/partial/coord-total': 'Total Pick Ups (Partial)',
   '/order/partial/printing': 'Printing',
   '/order/partial/ready-to-pick-printing': 'From Printing',
@@ -573,7 +573,7 @@ const STAGE_ROUTE_MAP = {
   '/order/complete/stock': 'Stock',
   '/order/complete/ready-to-pick': 'From Stock',
   '/order/complete/ready-to-pickup': 'From Stock',
-  '/order/complete/ready-to-pick-production': 'From Logo Cutting to Printing',
+  '/order/complete/ready-to-pick-production': 'From Production Staging Room to Printing',
   '/order/complete/coord-total': 'Total Pick Ups (Complete)',
   '/order/complete/printing': 'Printing',
   '/order/complete/ready-to-pick-printing': 'From Printing',
@@ -3204,7 +3204,7 @@ function OrderManagement() {
                   : `Order #${lead.orderId || 'Order'} logos delivered to Printing! Waiting for Stock Staging handover before moving to ${stageDisplay} → Printing.`
               );
             } else {
-              alert(`Order #${lead.orderId || 'Order'} referred back to Production → Logo Cutting.`);
+              alert(`Order #${lead.orderId || 'Order'} referred back to Production → Staging Room.`);
             }
             const returnTarget = searchParams.get('returnTo') || searchParams.get('from') || `/order/${currentOrderStage}/ready-to-pick-production`;
             navigate(returnTarget);
@@ -4746,7 +4746,7 @@ function OrderManagement() {
     let pickFromLabel = 'Stock Room';
     let deliverToLabel = 'Printing Section';
     if (isPickProduction) {
-      pickFromLabel = 'Production Room (Logo Dept)';
+      pickFromLabel = 'Production Staging Room';
       deliverToLabel = currentOrderStage === 'sample' ? 'Sample Printing Line' : 'Bulk Printing Line';
     } else if (activeSub === 'ready-to-pick' || activeSub === 'ready-to-pickup') {
       pickFromLabel = 'Stock Room (Verified)';
@@ -4906,7 +4906,7 @@ function OrderManagement() {
                   <span>Production Room Clearance &amp; Logo Details</span>
                 </div>
                 <span style={{ background: '#dcfce7', color: '#15803d', border: '1px solid #86efac', borderRadius: '6px', padding: '4px 12px', fontSize: '12px', fontWeight: 700 }}>
-                  ✓ Logo Cutting Approved
+                  ✓ Production Staging Room Approved
                 </span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', fontSize: '13.5px', color: '#334155' }}>
@@ -7708,7 +7708,7 @@ function OrderManagement() {
             </div>
           )}
 
-          {/* COORDINATOR -> FROM LOGO CUTTING TO PRINTING (SAMPLE & PARTIAL HANDOVER) */}
+          {/* COORDINATOR -> FROM PRODUCTION STAGING ROOM TO PRINTING (SAMPLE & PARTIAL HANDOVER) */}
           {isPickProduction && (currentOrderStage === 'sample' || currentOrderStage === 'partial') && (
             <div style={{ marginTop: '20px', paddingTop: '18px', borderTop: '1px solid #e2e8f0' }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
@@ -7798,12 +7798,14 @@ function OrderManagement() {
 
               <StageAttachmentField
                 showPrevious={true}
-                previousLabel="Attachments from Logo Cutting:"
-                previousAttachments={getStageAttachmentList(
-                  orderApprovalData.productionTaskData,
-                  getBatchKey(orderApprovalData),
-                  'logoCutting'
-                )}
+                previousLabel="Attachments from Production Staging Room:"
+                previousAttachments={(() => {
+                  const batchKey = getBatchKey(orderApprovalData);
+                  const stagingFiles = getStageAttachmentList(orderApprovalData.productionTaskData, batchKey, 'stagingRoom');
+                  return stagingFiles.length > 0
+                    ? stagingFiles
+                    : getStageAttachmentList(orderApprovalData.productionTaskData, batchKey, 'logoCutting');
+                })()}
                 showUpload={true}
                 attachments={stageForm.coordLogoCuttingAttachments || []}
                 uploadLabel="Coordinator Handover Attachments (Optional):"
@@ -8155,7 +8157,7 @@ function OrderManagement() {
         rows.push({
           ...item,
           _coordQueueKey: 'logo-cutting-to-printing',
-          _coordQueueLabel: 'From Logo Cutting to Printing',
+          _coordQueueLabel: 'From Production Staging Room to Printing',
           _coordUrl: `/order/create-lead?id=${item._id}&edit=true&from=${encodeURIComponent(`/order/${targetStageSlug}/ready-to-pick-production`)}&returnTo=${encodeURIComponent(totalReturnPath)}&stage=${targetStageSlug}`,
         });
       }
@@ -8604,7 +8606,7 @@ function OrderManagement() {
       if (s === 'received-at-staging-room' || s === 'vendor-dispatch-at-staging-room' || s === 'vendor-dispatch') return 'Received at Staging Room';
       if (s === 'printing') return 'Printing';
       if (s === 'ready-to-pick' || s === 'ready-to-pickup') return 'From Stock';
-      if (s === 'ready-to-pick-production' || s === 'ready-to-pick-prod') return 'From Logo Cutting to Printing';
+      if (s === 'ready-to-pick-production' || s === 'ready-to-pick-prod') return 'From Production Staging Room to Printing';
       if (s === 'ready-to-pick-up') return isCoordinator ? (resolvedOrderStage === 'partial' ? 'From Packaging to Staging Room' : resolvedOrderStage === 'complete' ? 'From Packaging to Ready to Deliver' : 'From Printing to Staging Room') : (resolvedOrderStage === 'sample' ? 'From Printing' : 'From Packaging');
       if (s === 'staging-ground' || s === 'staging-room') return 'Staging Room';
       if (s === 'customer-approval-awaiting' || s === 'customer-approval') return 'Customer Approval Awaiting';
@@ -11166,12 +11168,16 @@ function OrderManagement() {
                   });
                 }
 
-                // 4. Production Room Flow (Logo Printing -> Logo Cutting -> Task 2 Approved)
+                // 4. Production Room Flow (Logo Printing -> Logo Cutting -> Staging Room -> Task 2 Approved)
                 const prStage = (d.productionTaskStage || '').toLowerCase();
                 const prData = d.productionTaskData || {};
                 const isLogoPrintingDone =
                   prData.printingSubmitted ||
-                  ['logo_cutting', 'completed'].includes(prStage) ||
+                  ['logo_cutting', 'staging_room', 'completed'].includes(prStage) ||
+                  d.productionApproval?.status === 'Approved';
+                const isLogoCuttingDone =
+                  prData.cuttingSubmitted ||
+                  ['staging_room', 'completed'].includes(prStage) ||
                   d.productionApproval?.status === 'Approved';
                 const isProdApproved =
                   prStage === 'completed' || d.productionApproval?.status === 'Approved';
@@ -11198,12 +11204,31 @@ function OrderManagement() {
                   });
                 }
 
+                if (isOrd && isLogoCuttingDone && !hasLogMatching(/Logo Cutting Submitted|Logo Cutting Completed/i)) {
+                  const cutChanges = [
+                    'From: Production Room → Logo Cutting',
+                    'To: Production Room → Staging Room',
+                  ];
+                  if (prData.sampleLogosCount !== undefined && prData.sampleLogosCount !== '') {
+                    cutChanges.push(`Logos Cut: ${prData.sampleLogosCount} pcs`);
+                  }
+                  combinedLogs.push({
+                    action: 'Production Room - Logo Cutting Completed (Moved to Staging Room)',
+                    stage: 'Production Room → Staging Room',
+                    performedBy: d.productionApproval?.author || 'Marcus Vance',
+                    role: 'Production Lead',
+                    details: `Logo Cutting completed in Production Room by ${d.productionApproval?.author || 'Marcus Vance'} (Production Lead). Moved to Production Staging Room.`,
+                    changes: cutChanges,
+                    timestamp: d.productionApproval?.updatedAt || d.updatedAt || d.createdAt,
+                  });
+                }
+
                 if (isOrd && isProdApproved && !hasLogMatching(/Task 2 - Production Approved|Task 2 - Production Room Approved/i)) {
                   const prAuthor = d.productionApproval?.author || 'Marcus Vance';
                   const prNote = d.productionApproval?.note || 'Approved by Production Lead';
                   const prApproveChanges = [
-                    'From: Production Room → Logo Cutting',
-                    'To: Task 2 Production Room Clearance Approved (Released to Sample → Stock / Printing)',
+                    'From: Production Room → Staging Room',
+                    'To: Task 2 Production Room Clearance Approved (Sent to Floor Coordinator)',
                     'Task 2 Status: Approved',
                   ];
                   if (prData.logosForPrinting !== undefined && prData.logosForPrinting !== '') {
@@ -11220,7 +11245,7 @@ function OrderManagement() {
                     stage: 'Production Room → Approved',
                     performedBy: prAuthor,
                     role: 'Production Lead',
-                    details: `Logo Cutting completed and Task 2 (Production Room Clearance) approved by ${prAuthor} (Production Lead). DTF / Logo samples released to Sample → Stock / Printing.`,
+                    details: `Production Staging Room verification completed and Task 2 (Production Room Clearance) approved by ${prAuthor} (Production Lead). Released to Floor Coordinator.`,
                     changes: prApproveChanges,
                     timestamp: d.productionApproval?.updatedAt || d.updatedAt || d.createdAt,
                   });

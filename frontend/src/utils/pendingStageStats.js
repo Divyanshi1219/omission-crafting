@@ -155,7 +155,9 @@ export const computePendingStageStats = (leadsList = []) => {
 
     if (isDtfPending) {
       const prodLabel =
-        prodTask === "logo_cutting"
+        prodTask === "staging_room"
+          ? "Staging Room (Pending)"
+          : prodTask === "logo_cutting"
           ? "Logo Cutting (Pending)"
           : prodTask === "completed"
           ? "Production Approval (Pending)"
